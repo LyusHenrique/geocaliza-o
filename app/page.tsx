@@ -721,150 +721,185 @@ export default function Home() {
     <main className="shell">
       <header className="top">
         <div className="brand">
-          <span className="brandIcon">♥</span> Onde estou ❤️
+          <span className="brandMark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+          </span>
+          <span>Onde estou</span>
         </div>
         <span className="pill">
-          {session ? (session.expiresAt ? "TEMPORÁRIO" : "PERMANENTE") : "TEMPO REAL"}
+          {session ? (session.expiresAt ? "Temporário" : "Permanente") : "Privado"}
         </span>
       </header>
 
-      <section className="hero">
-        <div className="eyebrow">Mesmo longe, pertinho do coração</div>
-        <h1>Deixe quem você ama pertinho.</h1>
-        <p>
-          Um app privado e persistente para mostrar seu caminho ao vivo por um link único, sem
-          criar conta.
-        </p>
-      </section>
-
       {installPrompt && (
         <section className="installBanner">
-          <span>Instale como aplicativo na tela inicial para abrir mais rápido.</span>
+          <span>Instale como aplicativo na tela inicial.</span>
           <button type="button" className="miniBtn active" onClick={handleInstall}>
             Instalar app
           </button>
         </section>
       )}
 
-      <section className="panel stack">
-        <div className="statusRow">
-          <div className="status">
-            <span className={`dot ${running ? (pendingRetry ? "amber" : "live") : ""}`} />
-            {running
-              ? pendingRetry
-                ? "Reconectando envio..."
-                : "Compartilhamento ativo"
-              : "Compartilhamento pausado"}
+      {!session ? (
+        <section className="card">
+          <p className="leadText">
+            Crie um link privado para compartilhar sua localização em tempo real sem instalar nada.
+          </p>
+
+          <div className="field">
+            <label>Recado no mapa</label>
+            <input
+              value={labelInput}
+              maxLength={120}
+              onChange={(e) => setLabelInput(e.target.value)}
+              placeholder="Ex.: Indo te ver ❤️"
+            />
           </div>
-          {running && (
-            <button
-              type="button"
-              className={`miniBtn ${wakeEnabled && wakeActive ? "active" : ""}`}
-              onClick={() => {
-                const next = !wakeEnabled;
-                setWakeEnabled(next);
-                wakeEnabledRef.current = next;
-                if (next) requestWakeLock();
-                else releaseWakeLock();
-              }}
-            >
-              {wakeEnabled && wakeActive ? "Tela sempre ativa ✓" : "Manter tela ativa"}
-            </button>
-          )}
-        </div>
 
-        {!session ? (
-          <>
-            <div className="field">
-              <label>Recado exibido no mapa</label>
-              <input
-                value={labelInput}
-                maxLength={120}
-                onChange={(e) => setLabelInput(e.target.value)}
-                placeholder="Ex.: Indo te ver ❤️"
-              />
+          <div className="field">
+            <label>Duração do link</label>
+            <div className="pillGroup">
+              {DURATION_OPTIONS.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  className={`choicePill ${durationHours === opt.hours ? "selected" : ""}`}
+                  onClick={() => setDurationHours(opt.hours)}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            <div className="field">
-              <label>Duração do link</label>
-              <div className="pillGroup">
-                {DURATION_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    className={`choicePill ${durationHours === opt.hours ? "selected" : ""}`}
-                    onClick={() => setDurationHours(opt.hours)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+          <button className="btn primary" onClick={create} disabled={busy}>
+            Criar link privado
+          </button>
+
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => setRecoverOpen((v) => !v)}
+          >
+            {recoverOpen ? "Fechar recuperação" : "Recuperar com código"}
+          </button>
+
+          {recoverOpen && (
+            <div className="subDetails stack">
+              <div className="field">
+                <label>Código de recuperação (ex.: XXXX-XXXX-XXXX)</label>
+                <input
+                  value={recoverInput}
+                  onChange={(e) => setRecoverInput(e.target.value)}
+                  placeholder="Cole o código salvo anteriormente"
+                />
               </div>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={recoverSession}
+                disabled={busy || !recoverInput.trim()}
+              >
+                Recuperar sessão neste aparelho
+              </button>
             </div>
+          )}
 
-            <button className="btn primary" onClick={create} disabled={busy}>
-              Criar meu link privado
-            </button>
-
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={() => setRecoverOpen((v) => !v)}
-            >
-              {recoverOpen ? "Fechar recuperação" : "Já tenho um código de recuperação"}
-            </button>
-
-            {recoverOpen && (
-              <div className="drawer stack">
-                <div className="field">
-                  <label>Código de recuperação (ex.: XXXX-XXXX-XXXX)</label>
-                  <input
-                    value={recoverInput}
-                    onChange={(e) => setRecoverInput(e.target.value)}
-                    placeholder="Cole o código salvo anteriormente"
-                  />
-                </div>
+          <div className="mutedText">{message}</div>
+          {error && <div className="error">{error}</div>}
+        </section>
+      ) : (
+        <>
+          <section className="card">
+            <div className="statusRow">
+              <div className="status">
+                <span className={`dot ${running ? (pendingRetry ? "amber" : "live") : "stale"}`} />
+                <span>
+                  {running
+                    ? pendingRetry
+                      ? "Reconectando envio..."
+                      : "Compartilhando ao vivo"
+                    : "Compartilhamento pausado"}
+                </span>
+              </div>
+              {running && (
                 <button
                   type="button"
-                  className="btn primary"
-                  onClick={recoverSession}
-                  disabled={busy || !recoverInput.trim()}
+                  className={`miniBtn ${wakeEnabled && wakeActive ? "active" : ""}`}
+                  onClick={() => {
+                    const next = !wakeEnabled;
+                    setWakeEnabled(next);
+                    wakeEnabledRef.current = next;
+                    if (next) requestWakeLock();
+                    else releaseWakeLock();
+                  }}
                 >
-                  Recuperar sessão neste aparelho
+                  {wakeEnabled && wakeActive ? "Tela ativa ✓" : "Manter tela ativa"}
                 </button>
+              )}
+            </div>
+
+            {!running ? (
+              <button className="btn primary" onClick={start}>
+                Ativar localização
+              </button>
+            ) : (
+              <button className="btn secondary" onClick={() => stopWatch(true)}>
+                Pausar atualizações
+              </button>
+            )}
+
+            {(lastSentAt || lastCoords) && (
+              <div className="inlineMeta">
+                <span>
+                  Último envio:{" "}
+                  <strong>
+                    {lastSentAt ? new Date(lastSentAt).toLocaleTimeString("pt-BR") : "—"}
+                  </strong>
+                </span>
+                <span>
+                  Precisão GPS:{" "}
+                  <strong>
+                    {lastCoords?.acc != null ? `± ${Math.round(lastCoords.acc)} m` : "—"}
+                  </strong>
+                </span>
               </div>
             )}
-          </>
-        ) : (
-          <>
+
+            <div className="mutedText">{message}</div>
+            {error && <div className="error">{error}</div>}
+          </section>
+
+          <section className="card">
+            <h2 className="cardTitle">Link privado</h2>
             {session.viewerUrl ? (
               <>
-                <div className="field">
-                  <label>Link privado para enviar a ela</label>
-                  <div className="linkbox">{session.viewerUrl}</div>
-                </div>
+                <div className="linkbox">{session.viewerUrl}</div>
                 <div className="actions">
                   <button className="btn primary" onClick={share}>
-                    Enviar pelo WhatsApp / compartilhar
+                    Compartilhar
                   </button>
                   <button
                     className="btn secondary"
                     onClick={() => copyText(session.viewerUrl, "link")}
                   >
-                    {copied === "link" ? "Link copiado ✓" : "Copiar link"}
+                    {copied === "link" ? "Copiado ✓" : "Copiar link"}
                   </button>
                 </div>
               </>
             ) : (
-              <div className="note">
-                Sessão recuperada! O link enviado anteriormente continua ativo. Caso queira um
-                novo link para copiar, toque em &ldquo;Gerar novo link&rdquo; abaixo.
-              </div>
+              <p className="mutedText">
+                Sessão recuperada. O link anterior continua funcionando; para obter um novo link,
+                use &ldquo;Gerar novo link&rdquo; nas opções abaixo.
+              </p>
             )}
 
             {session.recoveryCode && (
               <div className="recoveryBox">
                 <div>
-                  <small>Código de recuperação (guarde para usar em outro celular)</small>
+                  <small>Código de recuperação</small>
                   <strong>{session.recoveryCode}</strong>
                 </div>
                 <button
@@ -876,7 +911,9 @@ export default function Home() {
                 </button>
               </div>
             )}
+          </section>
 
+          <section className="card">
             <div className="field">
               <label>Recado no mapa</label>
               <div className="inlineInput">
@@ -896,225 +933,189 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="drawer stack">
-              <div className="statusRow">
-                <strong style={{ fontSize: 13, color: "#ffdbe7" }}>Ouvindo agora 🎵</strong>
-                {spotifyConnected ? (
-                  <span className="spotifyBadge">Spotify conectado · automático ✓</span>
-                ) : (
-                  currentMusic && (
-                    <button
-                      type="button"
-                      className="miniBtn"
-                      onClick={() => saveMusic(true)}
-                      disabled={busy}
-                    >
-                      Limpar
-                    </button>
-                  )
-                )}
-              </div>
+            <div className="divider" />
 
-              {spotifyBanner === "connected" && (
-                <div className="success">
-                  Spotify conectado! A música atual agora sincroniza automaticamente no mapa.
-                </div>
-              )}
-              {spotifyBanner === "error" && (
-                <div className="error">
-                  Não foi possível concluir o login do Spotify. Tente novamente.
-                </div>
-              )}
-
+            <div className="statusRow">
+              <h2 className="cardTitle">Música (Spotify)</h2>
               {spotifyConnected ? (
-                <>
-                  <div className="musicCard" style={{ padding: "9px 11px" }}>
-                    {currentMusic?.cover && (
-                      <div className="musicThumb" style={{ width: 40, height: 40 }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={currentMusic.cover} alt={currentMusic.title} />
-                      </div>
-                    )}
-                    <div className="musicMeta">
-                      <small className="musicEyebrow">
-                        <span
-                          className={`eqInline ${currentMusic?.isPlaying === false ? "paused" : ""}`}
-                          aria-hidden="true"
-                        >
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                        {currentMusic
-                          ? currentMusic.isPlaying === false
-                            ? "Pausado no Spotify"
-                            : "Tocando agora"
-                          : "Spotify aguardando"}
-                      </small>
-                      <strong>
-                        {currentMusic
-                          ? currentMusic.title
-                          : "Abra o Spotify e dê play em uma música"}
-                      </strong>
-                      {currentMusic?.artist && <span>{currentMusic.artist}</span>}
-                    </div>
-                    <button
-                      type="button"
-                      className="miniBtn"
-                      onClick={() => refreshSpotifyStatus(true)}
-                      disabled={busy}
-                    >
-                      Atualizar ↻
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={disconnectSpotify}
-                    disabled={busy}
-                  >
-                    Desconectar Spotify
-                  </button>
-                </>
+                <span className="spotifyBadge">Conectado · automático</span>
               ) : (
-                <>
+                currentMusic && (
                   <button
                     type="button"
-                    className="btn spotifyBtn"
-                    onClick={connectSpotify}
+                    className="miniBtn"
+                    onClick={() => saveMusic(true)}
                     disabled={busy}
                   >
-                    Conectar Spotify (automático)
+                    Limpar
                   </button>
-                  {!spotifyEnabled && (
-                    <div className="note" style={{ textAlign: "left" }}>
-                      Para ativar o login automático, adicione <code>SPOTIFY_CLIENT_ID</code> e{" "}
-                      <code>SPOTIFY_CLIENT_SECRET</code> no Netlify.
-                    </div>
-                  )}
-                  {currentMusic && (
-                    <div className="musicPill">
-                      <span>
-                        ♫ {currentMusic.title}
-                        {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
-                      </span>
-                    </div>
-                  )}
-                  <div className="field">
-                    <input
-                      value={musicTitleInput}
-                      maxLength={300}
-                      onChange={(e) => setMusicTitleInput(e.target.value)}
-                      placeholder="Ou digite o nome / cole link do Spotify / YouTube"
-                    />
-                  </div>
-                  <div className="inlineInput">
-                    <input
-                      value={musicArtistInput}
-                      maxLength={100}
-                      onChange={(e) => setMusicArtistInput(e.target.value)}
-                      placeholder="Artista (opcional se colar link)"
-                    />
-                    <button
-                      type="button"
-                      className="miniBtn active"
-                      onClick={() => saveMusic(false)}
-                      disabled={busy || !musicTitleInput.trim()}
-                    >
-                      Atualizar
-                    </button>
-                  </div>
-                </>
+                )
               )}
             </div>
 
-            {!running ? (
-              <button className="btn primary" onClick={start}>
-                Ativar minha localização em tempo real
-              </button>
-            ) : (
-              <button className="btn secondary" onClick={() => stopWatch(true)}>
-                Pausar atualizações neste aparelho
-              </button>
+            {spotifyBanner === "connected" && (
+              <div className="success">
+                Spotify conectado. A música atual sincroniza automaticamente no mapa.
+              </div>
             )}
-
-            {(lastSentAt || lastCoords) && (
-              <div className="infoGrid">
-                <div className="info">
-                  <small>Último envio</small>
-                  <strong>
-                    {lastSentAt ? new Date(lastSentAt).toLocaleTimeString("pt-BR") : "—"}
-                  </strong>
-                </div>
-                <div className="info">
-                  <small>Precisão GPS</small>
-                  <strong>
-                    {lastCoords?.acc != null ? `± ${Math.round(lastCoords.acc)} m` : "—"}
-                  </strong>
-                </div>
+            {spotifyBanner === "error" && (
+              <div className="error">
+                Não foi possível concluir o login do Spotify. Tente novamente.
               </div>
             )}
 
-            <div className="actions">
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={rotateViewer}
-                disabled={busy}
-              >
-                Gerar novo link
-              </button>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={clearTrail}
-                disabled={busy}
-              >
-                Limpar trajeto
-              </button>
-            </div>
-
-            {session.webhookUrl && (
-              <details className="drawer">
-                <summary>Automação 24/7: GPS + Música tocando (OwnTracks / MacroDroid)</summary>
-                <div className="stack" style={{ marginTop: 10 }}>
-                  <p className="note" style={{ textAlign: "left" }}>
-                    <strong>Localização em segundo plano:</strong> cole esta URL no{" "}
-                    <strong>OwnTracks</strong> (modo HTTP) ou <strong>GPSLogger</strong>.
-                  </p>
-                  <p className="note" style={{ textAlign: "left" }}>
-                    <strong>Música automática do celular:</strong> no Android (MacroDroid / Tasker),
-                    ao detectar notificação do Spotify ou YouTube Music, envie um GET para a mesma
-                    URL acrescentando <code>&amp;music=NOME&amp;artist=ARTISTA</code> (sem precisar
-                    de GPS).
-                  </p>
-                  <div className="linkbox">{session.webhookUrl}</div>
+            {spotifyConnected ? (
+              <>
+                <div className="musicCard">
+                  {currentMusic?.cover && (
+                    <div className="musicThumb">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={currentMusic.cover} alt={currentMusic.title} />
+                    </div>
+                  )}
+                  <div className="musicMeta">
+                    <span className="musicEyebrow">
+                      <span
+                        className={`eqInline ${currentMusic?.isPlaying === false ? "paused" : ""}`}
+                        aria-hidden="true"
+                      >
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      {currentMusic
+                        ? currentMusic.isPlaying === false
+                          ? "Pausado no Spotify"
+                          : "Tocando agora"
+                        : "Aguardando música"}
+                    </span>
+                    <strong>
+                      {currentMusic
+                        ? currentMusic.title
+                        : "Dê play em uma música no Spotify"}
+                    </strong>
+                    {currentMusic?.artist && <span>{currentMusic.artist}</span>}
+                  </div>
                   <button
                     type="button"
-                    className="btn secondary"
-                    onClick={() => copyText(session.webhookUrl!, "webhook")}
+                    className="miniBtn"
+                    onClick={() => refreshSpotifyStatus(true)}
+                    disabled={busy}
                   >
-                    {copied === "webhook" ? "URL do webhook copiada ✓" : "Copiar URL do webhook"}
+                    Atualizar
                   </button>
                 </div>
-              </details>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={disconnectSpotify}
+                  disabled={busy}
+                >
+                  Desconectar Spotify
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn spotifyBtn"
+                  onClick={connectSpotify}
+                  disabled={busy}
+                >
+                  Conectar Spotify
+                </button>
+                {!spotifyEnabled && (
+                  <p className="mutedText">
+                    Configure <code>SPOTIFY_CLIENT_ID</code> e{" "}
+                    <code>SPOTIFY_CLIENT_SECRET</code> no Netlify para ativar.
+                  </p>
+                )}
+                {currentMusic && (
+                  <div className="musicCard">
+                    <div className="musicMeta">
+                      <strong>{currentMusic.title}</strong>
+                      {currentMusic.artist && <span>{currentMusic.artist}</span>}
+                    </div>
+                  </div>
+                )}
+                <div className="field">
+                  <input
+                    value={musicTitleInput}
+                    maxLength={300}
+                    onChange={(e) => setMusicTitleInput(e.target.value)}
+                    placeholder="Ou cole um link do Spotify / YouTube"
+                  />
+                </div>
+                <div className="inlineInput">
+                  <input
+                    value={musicArtistInput}
+                    maxLength={100}
+                    onChange={(e) => setMusicArtistInput(e.target.value)}
+                    placeholder="Artista (opcional)"
+                  />
+                  <button
+                    type="button"
+                    className="miniBtn active"
+                    onClick={() => saveMusic(false)}
+                    disabled={busy || !musicTitleInput.trim()}
+                  >
+                    Atualizar
+                  </button>
+                </div>
+              </>
             )}
+          </section>
 
-            <button className="btn danger" onClick={stop}>
-              Encerrar e invalidar o link
-            </button>
-            <div className="note">Validade: {fmt(session.expiresAt)}</div>
-          </>
-        )}
+          <details className="card detailsCard">
+            <summary>Mais opções</summary>
+            <div className="stack">
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={rotateViewer}
+                  disabled={busy}
+                >
+                  Gerar novo link
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={clearTrail}
+                  disabled={busy}
+                >
+                  Limpar trajeto
+                </button>
+              </div>
 
-        <div className="status">{message}</div>
-        {error && <div className="error">{error}</div>}
-      </section>
+              {session.webhookUrl && (
+                <details className="subDetails">
+                  <summary>Webhook 24/7 (OwnTracks / MacroDroid)</summary>
+                  <div className="stack" style={{ marginTop: 10 }}>
+                    <p className="mutedText">
+                      Use esta URL no <strong>OwnTracks</strong> (modo HTTP) para GPS em segundo
+                      plano, ou envie GET com <code>&amp;music=NOME&amp;artist=ARTISTA</code>.
+                    </p>
+                    <div className="linkbox">{session.webhookUrl}</div>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => copyText(session.webhookUrl!, "webhook")}
+                    >
+                      {copied === "webhook" ? "Copiado ✓" : "Copiar webhook"}
+                    </button>
+                  </div>
+                </details>
+              )}
 
-      <div className="footer">
-        Sua localização só é enviada após sua autorização. Com a opção &ldquo;Tela sempre
-        ativa&rdquo; ou o webhook em segundo plano, seu trajeto permanece contínuo. ❤️
-      </div>
+              <button className="btn danger" onClick={stop}>
+                Encerrar e invalidar link
+              </button>
+              <p className="mutedText">Validade: {fmt(session.expiresAt)}</p>
+            </div>
+          </details>
+        </>
+      )}
     </main>
   );
 }

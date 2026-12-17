@@ -28,7 +28,7 @@ const TILE_LAYERS: Record<
   }
 > = {
   clean: {
-    label: "Clean",
+    label: "Mapa",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri",
     className: "cleanTiles",
@@ -55,9 +55,9 @@ const TILE_LAYERS: Record<
 
 const heartIcon = L.divIcon({
   className: "heart-marker-wrap",
-  html: '<div class="heart-marker"><span>♥</span></div>',
-  iconSize: [42, 52],
-  iconAnchor: [21, 42],
+  html: '<div class="heart-marker"><svg width="28" height="28" viewBox="0 0 24 24" fill="#e5486d" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>',
+  iconSize: [36, 36],
+  iconAnchor: [18, 22],
 });
 
 function MapController({
@@ -105,7 +105,7 @@ export default function LocationMap({
 }) {
   const [mapStyle, setMapStyle] = useState<MapStyleKey>("clean");
   const layer = TILE_LAYERS[mapStyle];
-  const accentColor = mapStyle === "dark" ? "#ff7299" : "#e11d6b";
+  const accentColor = "#e5486d";
 
   const clampedRadius =
     accuracy && Number.isFinite(accuracy)
@@ -157,7 +157,7 @@ export default function LocationMap({
             positions={trail}
             pathOptions={{
               color: accentColor,
-              weight: 4,
+              weight: 3.5,
               opacity: 0.85,
             }}
           />
@@ -168,10 +168,10 @@ export default function LocationMap({
             radius={clampedRadius}
             pathOptions={{
               color: accentColor,
-              weight: 1.5,
-              opacity: 0.5,
+              weight: 1,
+              opacity: 0.45,
               fillColor: accentColor,
-              fillOpacity: 0.14,
+              fillOpacity: 0.12,
             }}
           />
         )}

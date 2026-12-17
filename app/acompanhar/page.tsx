@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const LocationMap = dynamic(() => import("./LocationMap"), {
   ssr: false,
-  loading: () => <div className="mapLoading">Carregando o mapa…</div>,
+  loading: () => <div className="mapLoading">Carregando mapa…</div>,
 });
 
 type MusicInfo = {
@@ -112,11 +112,7 @@ export default function Follow() {
     poll();
     schedule();
     document.addEventListener("visibilitychange", onVisibilityOrOnline);
-    window.addEventListener("online", onOnlineHandler);
-
-    function onOnlineHandler() {
-      onVisibilityOrOnline();
-    }
+    window.addEventListener("online", onVisibilityOrOnline);
 
     const clock = window.setInterval(() => setTick((n) => n + 1), 1000);
 
@@ -125,7 +121,7 @@ export default function Follow() {
       if (timer) window.clearInterval(timer);
       window.clearInterval(clock);
       document.removeEventListener("visibilitychange", onVisibilityOrOnline);
-      window.removeEventListener("online", onOnlineHandler);
+      window.removeEventListener("online", onVisibilityOrOnline);
     };
   }, []);
 
@@ -136,255 +132,195 @@ export default function Follow() {
     : { text: "Aguardando localização", state: "stale" as const };
 
   const spotifyEmbedUrl = getSpotifyEmbedUrl(loc?.music?.url);
-  const mapsLink = hasPosition
-    ? `https://www.google.com/maps?q=${loc!.latitude},${loc!.longitude}`
-    : "#";
-  const wazeLink = hasPosition
-    ? `https://waze.com/ul?ll=${loc!.latitude},${loc!.longitude}&navigate=yes`
-    : "#";
   const speedKmh =
     loc?.speed != null && Number.isFinite(loc.speed) ? Math.round(loc.speed * 3.6) : null;
 
   return (
-    <main className="shell">
-      <header className="top">
+    <main className="shell viewerShell">
+      <header className="top compactTop">
         <div className="brand">
-          <span className="brandIcon">♥</span> Onde estou ❤️
+          <span className="brandMark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+          </span>
+          <span>Onde estou</span>
         </div>
-        <span className="pill">{loc?.expires_at ? "TEMPO LIMITADO" : "LINK PERMANENTE"}</span>
+        <div className="statusChip">
+          <span className={`dot ${freshness.state}`} />
+          <span>{freshness.text}</span>
+        </div>
       </header>
 
-      <section className="hero">
-        <div className="eyebrow">Um pedacinho do caminho até você</div>
-        <h1>Acompanhe meus passos. ❤️</h1>
-        <p>
-          {loc?.label
-            ? loc.label
-            : "Enquanto estiver compartilhando, você consegue ver onde estou em tempo real."}
-        </p>
-      </section>
+      {loc?.label && <p className="viewerCaption">{loc.label}</p>}
 
-      <section className="panel stack">
-        <div className="statusRow">
-          <div className="statusChip">
-            <span className={`dot ${freshness.state}`} />
-            <span>{freshness.text}</span>
-          </div>
-          {hasPosition && (
-            <button
-              type="button"
-              className={`miniBtn ${autoCenter ? "active" : ""}`}
-              onClick={() => setAutoCenter((v) => !v)}
-            >
-              {autoCenter ? "Seguindo no mapa" : "Centralizar ♥"}
-            </button>
-          )}
+      {error ? (
+        <div className="card">
+          <div className="error">{error}</div>
         </div>
+      ) : loc?.waiting ? (
+        <div className="card">
+          <p className="mutedText">
+            Link ativo. Aguardando a primeira localização do aparelho...
+          </p>
+        </div>
+      ) : null}
 
-        {loc?.music?.title &&
-          (spotifyEmbedUrl ? (
-            <div className="musicSection">
-              <div className="musicHeader">
-                <small className="musicEyebrow">
-                  <span
-                    className={`eqInline ${loc.music.isPlaying === false ? "paused" : ""}`}
-                    aria-hidden="true"
-                  >
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  {loc.music.isPlaying === false ? "Pausado no Spotify" : "Ouvindo agora"}
-                </small>
-                {loc.music.url && (
-                  <a
-                    className="musicAppLink"
-                    href={loc.music.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Abrir no app ↗
-                  </a>
-                )}
-              </div>
-              <iframe
-                key={spotifyEmbedUrl}
-                src={spotifyEmbedUrl}
-                className="spotifyEmbed"
-                width="100%"
-                height="80"
-                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                loading="lazy"
-                title={loc.music.title}
-              />
+      {hasPosition && (
+        <section className="viewerMain">
+          <div className="mapWrap viewerMap">
+            <LocationMap
+              latitude={loc!.latitude!}
+              longitude={loc!.longitude!}
+              accuracy={loc!.accuracy}
+              trail={loc!.trail || []}
+              autoCenter={autoCenter}
+              onManualMove={handleManualMove}
+            />
+            {!autoCenter && (
+              <button
+                type="button"
+                className="mapRecenterFloat"
+                onClick={() => setAutoCenter(true)}
+              >
+                Centralizar
+              </button>
+            )}
+          </div>
+
+          <div className="telemetryBar">
+            <div className="telemetryItem">
+              <span className="telemetryLabel">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <polyline points="12 7 12 12 15 14" />
+                </svg>
+                Atualizado
+              </span>
+              <strong>{lastSeen ? new Date(lastSeen).toLocaleTimeString("pt-BR") : "—"}</strong>
             </div>
-          ) : (
-            <div className="musicCard">
-              <div className="musicThumb">
-                {loc.music.cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={loc.music.cover} alt={loc.music.title} />
-                ) : (
-                  <div
-                    className={`eqBars ${loc.music.isPlaying === false ? "paused" : ""}`}
-                    aria-hidden="true"
-                  >
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                )}
-              </div>
-              <div className="musicMeta">
-                <small className="musicEyebrow">
-                  <span
-                    className={`eqInline ${loc.music.isPlaying === false ? "paused" : ""}`}
-                    aria-hidden="true"
-                  >
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  {loc.music.isPlaying === false ? "Pausado no Spotify" : "Ouvindo agora"}
-                </small>
-                <strong>{loc.music.title}</strong>
-                {loc.music.artist && <span>{loc.music.artist}</span>}
-              </div>
+            <div className="telemetryItem">
+              <span className="telemetryLabel">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="7" />
+                  <line x1="12" y1="2" x2="12" y2="5" />
+                  <line x1="12" y1="19" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="5" y2="12" />
+                  <line x1="19" y1="12" x2="22" y2="12" />
+                </svg>
+                Precisão
+              </span>
+              <strong>{loc?.accuracy != null ? `± ${Math.round(loc.accuracy)} m` : "—"}</strong>
+            </div>
+            <div className="telemetryItem">
+              <span className="telemetryLabel">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 14l4-4" />
+                  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                </svg>
+                Velocidade
+              </span>
+              <strong>{speedKmh !== null ? `${speedKmh} km/h` : "—"}</strong>
+            </div>
+            <div className="telemetryItem">
+              <span className="telemetryLabel">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="7" width="17" height="10" rx="2" />
+                  <line x1="22" y1="11" x2="22" y2="13" />
+                </svg>
+                Bateria
+              </span>
+              <strong>
+                {loc?.battery != null
+                  ? `${loc.battery}%${loc.charging ? " ⚡" : ""}`
+                  : "—"}
+              </strong>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {loc?.music?.title &&
+        (spotifyEmbedUrl ? (
+          <section className="musicSection">
+            <div className="musicHeader">
+              <span className="musicEyebrow">
+                <span
+                  className={`eqInline ${loc.music.isPlaying === false ? "paused" : ""}`}
+                  aria-hidden="true"
+                >
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                {loc.music.isPlaying === false ? "Pausado no Spotify" : "Ouvindo agora"}
+              </span>
               {loc.music.url && (
                 <a
-                  className="miniBtn active"
+                  className="musicAppLink"
                   href={loc.music.url}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ textDecoration: "none" }}
                 >
-                  Ouvir ↗
+                  Abrir no Spotify ↗
                 </a>
               )}
             </div>
-          ))}
-
-        {error ? (
-          <div className="error">{error}</div>
-        ) : loc?.waiting ? (
-          <p className="note">
-            O link está ativo. Aguardando a primeira localização do aparelho...
-          </p>
-        ) : null}
-
-        {hasPosition && (
-          <>
-            <div className="mapWrap">
-              <LocationMap
-                latitude={loc!.latitude!}
-                longitude={loc!.longitude!}
-                accuracy={loc!.accuracy}
-                trail={loc!.trail || []}
-                autoCenter={autoCenter}
-                onManualMove={handleManualMove}
-              />
-              {!autoCenter && (
-                <button
-                  type="button"
-                  className="mapRecenterFloat"
-                  onClick={() => setAutoCenter(true)}
+            <iframe
+              key={spotifyEmbedUrl}
+              src={spotifyEmbedUrl}
+              className="spotifyEmbed"
+              width="100%"
+              height="80"
+              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+              loading="lazy"
+              title={loc.music.title}
+            />
+          </section>
+        ) : (
+          <section className="musicCard">
+            <div className="musicThumb">
+              {loc.music.cover ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={loc.music.cover} alt={loc.music.title} />
+              ) : (
+                <div
+                  className={`eqBars ${loc.music.isPlaying === false ? "paused" : ""}`}
+                  aria-hidden="true"
                 >
-                  Centralizar ♥
-                </button>
+                  <span />
+                  <span />
+                  <span />
+                </div>
               )}
             </div>
-
-            <div className="infoGrid infoGrid4">
-              <div className="info">
-                <span className="infoLabel">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <polyline points="12 7 12 12 15 14" />
-                  </svg>
-                  Atualizado
+            <div className="musicMeta">
+              <span className="musicEyebrow">
+                <span
+                  className={`eqInline ${loc.music.isPlaying === false ? "paused" : ""}`}
+                  aria-hidden="true"
+                >
+                  <span />
+                  <span />
+                  <span />
                 </span>
-                <strong>
-                  {lastSeen ? new Date(lastSeen).toLocaleTimeString("pt-BR") : "—"}
-                </strong>
-              </div>
-              <div className="info">
-                <span className="infoLabel">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="7" />
-                    <line x1="12" y1="2" x2="12" y2="5" />
-                    <line x1="12" y1="19" x2="12" y2="22" />
-                    <line x1="2" y1="12" x2="5" y2="12" />
-                    <line x1="19" y1="12" x2="22" y2="12" />
-                  </svg>
-                  Precisão
-                </span>
-                <strong>
-                  {loc?.accuracy != null ? `± ${Math.round(loc.accuracy)} m` : "—"}
-                </strong>
-              </div>
-              <div className="info">
-                <span className="infoLabel">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 14l4-4" />
-                    <path d="M3.34 19a10 10 0 1 1 17.32 0" />
-                  </svg>
-                  Velocidade
-                </span>
-                <strong>{speedKmh !== null ? `${speedKmh} km/h` : "—"}</strong>
-              </div>
-              <div className="info">
-                <span className="infoLabel">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="2" y="7" width="17" height="10" rx="2" />
-                    <line x1="22" y1="11" x2="22" y2="13" />
-                  </svg>
-                  Bateria
-                </span>
-                <strong>
-                  {loc?.battery != null
-                    ? `${loc.battery}%${loc.charging ? " ⚡" : ""}`
-                    : "—"}
-                </strong>
-              </div>
+                {loc.music.isPlaying === false ? "Pausado no Spotify" : "Ouvindo agora"}
+              </span>
+              <strong>{loc.music.title}</strong>
+              {loc.music.artist && <span>{loc.music.artist}</span>}
             </div>
-
-            <div className="actions">
+            {loc.music.url && (
               <a
-                className="btn primary btnIcon"
-                href={mapsLink}
+                className="musicAppLink"
+                href={loc.music.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-                Abrir no Google Maps
+                Ouvir ↗
               </a>
-              <a
-                className="btn secondary btnIcon"
-                href={wazeLink}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polygon points="3 11 22 2 13 21 11 13 3 11" />
-                </svg>
-                Abrir no Waze
-              </a>
-            </div>
-          </>
-        )}
-
-        <div className="note">
-          Atualização automática a cada 2,5 segundos enquanto a tela está aberta. Arraste o
-          mapa livremente ou toque em &ldquo;Centralizar ♥&rdquo; para acompanhar de novo.
-        </div>
-      </section>
-
-      <div className="footer">
-        Com carinho, de onde eu estiver. ❤️
-      </div>
+            )}
+          </section>
+        ))}
     </main>
   );
 }

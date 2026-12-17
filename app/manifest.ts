@@ -2,13 +2,13 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Onde estou ❤️",
+    name: "Onde estou",
     short_name: "Onde estou",
     description: "Compartilhamento privado e persistente de localização em tempo real.",
     start_url: "/",
     display: "standalone",
-    background_color: "#100a10",
-    theme_color: "#100a10",
+    background_color: "#0b0b0d",
+    theme_color: "#0b0b0d",
     orientation: "portrait-primary",
     icons: [
       {
