@@ -6,14 +6,33 @@ button,input{font:inherit}.shell{width:min(100% - 32px,760px);margin:0 auto;padd
 .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:42px}.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.5px}.brandIcon{width:38px;height:38px;border-radius:14px;background:linear-gradient(145deg,#54243d,#2a1728);display:grid;place-items:center;color:#ff91b0;font-size:19px;box-shadow:0 6px 22px #ff5d9025}
 .pill{border:1px solid var(--line);border-radius:999px;padding:7px 11px;color:var(--muted);font-size:12px}
 .hero{text-align:center;margin:0 auto 28px;max-width:570px}.eyebrow{color:#ff9ab7;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase}.hero h1{font-size:clamp(32px,7vw,48px);letter-spacing:-2px;margin:12px 0 10px}.hero p{color:var(--muted);line-height:1.65;margin:0}
+.installBanner{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#241422;border:1px solid #573449;border-radius:16px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:#ffe1eb}
 .panel{background:linear-gradient(145deg,#281925,#19121c);border:1px solid #503044;border-radius:26px;padding:24px;box-shadow:0 22px 70px #0007,0 0 45px #e84e9110}
 .stack{display:grid;gap:14px}.btn{width:100%;border:0;border-radius:15px;padding:16px 18px;font-weight:800;cursor:pointer;transition:.18s}.btn:disabled{opacity:.45;cursor:not-allowed}.primary{background:linear-gradient(100deg,#ff7399,#d94f83);color:white;box-shadow:0 10px 30px #ff557d38}.secondary{background:#30202d;color:#fff0f5;border:1px solid #573449}.danger{background:#3a1b2b;color:#ff9bb8;border:1px solid #75405a}
-.note{font-size:12px;color:var(--muted);line-height:1.6;text-align:center}.status{display:flex;align-items:center;gap:9px;color:#aeb3c0;font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:#737989}.dot.live{background:#4ade80;box-shadow:0 0 0 5px #4ade8018}
+.note{font-size:12px;color:var(--muted);line-height:1.6;text-align:center}
+.statusRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.status{display:flex;align-items:center;gap:9px;color:#aeb3c0;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:#737989;flex-shrink:0}
+.dot.live{background:#4ade80;box-shadow:0 0 0 5px #4ade8018}
+.dot.amber{background:#fbbf24;box-shadow:0 0 0 5px #fbbf2418}
+.dot.stale{background:#737989}
+.miniBtn{border:1px solid #573449;background:#2a1b28;color:#ffdbe7;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.miniBtn.active{background:linear-gradient(100deg,#ff7399,#d94f83);border-color:transparent;color:#fff}
+.pillGroup{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.choicePill{border:1px solid #503044;background:#160e17;color:var(--muted);border-radius:12px;padding:10px 8px;font-size:12px;font-weight:700;cursor:pointer}
+.choicePill.selected{background:#3d1f33;border-color:#ff7299;color:#fff}
+.inlineInput{display:flex;gap:8px;align-items:center}
+.inlineInput input{flex:1;min-width:0}
+.recoveryBox{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#160e17;border:1px solid #573449;border-radius:14px;padding:12px 14px}
+.recoveryBox small{display:block;color:var(--muted);font-size:11px;margin-bottom:4px}
+.recoveryBox strong{font-size:15px;letter-spacing:1.2px;color:#ff9ab7}
+.drawer{background:#160e17;border:1px solid #432a3b;border-radius:14px;padding:13px}
+.drawer summary{cursor:pointer;font-size:13px;font-weight:700;color:#ffdbe7}
 .field{display:grid;gap:8px}.field label{font-size:13px;color:#c4c8d2}.field input{background:#130d15;border:1px solid #503044;border-radius:12px;padding:13px;color:white;outline:none}.field input:focus{border-color:#ff6488}
 .linkbox{background:#160e17;border:1px dashed #80506a;border-radius:13px;padding:13px;overflow-wrap:anywhere;color:#ffe1eb;font-size:13px;line-height:1.5}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mapWrap{height:390px;border-radius:18px;overflow:hidden;background:#1a1d26;border:1px solid var(--line)}.mapWrap iframe{width:100%;height:100%;border:0}.infoGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.info{background:#170f18;border:1px solid #432a3b;border-radius:14px;padding:13px}.info small{color:var(--muted);display:block;margin-bottom:6px}.info strong{font-size:14px}.footer{text-align:center;color:#666d7c;font-size:11px;margin-top:25px;line-height:1.7}
 .hidden{display:none!important}.error{color:#ff9ab0;font-size:13px}.success{color:#8ce6ac;font-size:13px}
-@media(max-width:520px){.shell{padding-top:22px}.top{margin-bottom:32px}.panel{padding:18px}.mapWrap{height:340px}.actions{grid-template-columns:1fr}.hero h1{letter-spacing:-1.3px}}
+@media(max-width:520px){.shell{padding-top:22px}.top{margin-bottom:32px}.panel{padding:18px}.mapWrap{height:340px}.actions{grid-template-columns:1fr}.pillGroup{grid-template-columns:1fr 1fr}.hero h1{letter-spacing:-1.3px}}
 
 /* Mapa real OpenStreetMap + marcador de coração pulsante */
 .mapWrap{position:relative}

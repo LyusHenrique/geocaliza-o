@@ -1,82 +1,61 @@
-# Onde estou ❤️ — pertinho, mesmo de longe
+# Onde estou ❤️ — localização persistente em tempo real
 
-Site privado para compartilhar a localização de um aparelho com outra pessoa, sem que ela instale app ou crie conta.
+Aplicativo web (PWA) privado para compartilhar sua localização em tempo real com outra pessoa, com banco PostgreSQL próprio e hospedagem do site no Netlify.
 
-## Como funciona
+## O que foi incluído
 
-- A página inicial cria uma sessão com dois segredos aleatórios: um para controlar o compartilhamento e outro para visualizar.
-- O link de visualização é enviado à pessoa escolhida.
-- O navegador do dono pede permissão de localização e envia coordenadas para uma API protegida.
-- A página de acompanhamento consulta a API automaticamente a cada 3 segundos.
-- O mapa usa OpenStreetMap com Leaflet e um marcador de coração rosa pulsante que acompanha a posição recebida.
-- O link expira em 24 horas. O botão **Encerrar e invalidar o link** desativa a sessão e apaga as coordenadas atuais.
+- **Sessão persistente e recuperação**: crie links permanentes (ou com validade de 24h, 7 dias ou 30 dias), altere o recado exibido no mapa e recupere o controle em outro aparelho usando o código `XXXX-XXXX-XXXX`.
+- **Banco PostgreSQL próprio (`db/schema.sql`)**: armazena sessões (`location_sessions`) e o rastro recente do trajeto (`location_points`, até 200 pontos por sessão) com tokens protegidos por hash SHA-256.
+- **PWA instalável**: `manifest.webmanifest`, ícones e Service Worker para instalar na tela inicial do celular.
+- **Continuidade no navegador**: `Screen Wake Lock` para manter a tela ativa, retomada automática ao voltar do segundo plano e fila de reenvio offline.
+- **Rastreamento 24/7 em segundo plano (`/api/webhook`)**: compatível com **OwnTracks** (modo HTTP), **GPSLogger** e atalhos HTTP para continuar atualizando mesmo com a tela bloqueada.
+- **Mapa em tempo real**: OpenStreetMap via Leaflet com marcador de coração pulsante, círculo de precisão, trajeto percorrido, velocidade, bateria, botão de centralizar e links diretos para Google Maps e Waze.
 
-**Importante:** atualização quase em tempo real por consulta a cada 3 segundos (não é rastreamento garantido em segundo plano). iOS/Android podem suspender geolocalização quando o navegador fica em segundo plano, a tela bloqueia ou a economia de bateria entra em ação. Para melhor continuidade, mantenha a página principal aberta e o aparelho com permissões de localização habilitadas.
+## 1. Preparar o banco PostgreSQL no servidor
 
-## 1. Criar o banco Supabase
+No servidor PostgreSQL (`187.87.206.181`):
 
-1. Crie um projeto em https://supabase.com/.
-2. Abra **SQL Editor**.
-3. Cole e execute o conteúdo de `supabase.sql`.
-4. Em **Project Settings → API**, copie:
-   - Project URL
-   - `service_role` secret (não use a chave `anon` aqui).
-
-## 2. Configurar variáveis
-
-Crie `.env.local` na raiz:
-
-```env
-SUPABASE_URL=https://SEU-PROJETO.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=SUA_SERVICE_ROLE_KEY
-APP_URL=http://localhost:3000
+```bash
+sudo -u postgres psql -c "CREATE USER onde_estou WITH PASSWORD 'SENHA_FORTE';"
+sudo -u postgres psql -c "CREATE DATABASE onde_estou OWNER onde_estou;"
+psql "postgresql://onde_estou:SENHA_FORTE@127.0.0.1:5432/onde_estou" -f db/schema.sql
 ```
 
-Nunca compartilhe a `SUPABASE_SERVICE_ROLE_KEY`, nem a coloque em variáveis `NEXT_PUBLIC_`.
+Libere conexões externas com SSL no `postgresql.conf` (`listen_addresses = '*'`, `ssl = on`) e `pg_hba.conf`, além da porta `5432/tcp` no firewall para que as funções do Netlify acessem o banco.
+
+## 2. Variáveis de ambiente
+
+Copie `.env.example` para `.env.local` (uso local) e configure as mesmas variáveis no Netlify:
+
+```env
+DATABASE_URL=postgresql://onde_estou:SENHA_FORTE@187.87.206.181:5432/onde_estou
+DATABASE_SSL=prefer-no-verify
+APP_URL=https://seu-site.netlify.app
+```
+
+> Nunca exponha `DATABASE_URL` com prefixo `NEXT_PUBLIC_`.
 
 ## 3. Rodar localmente
 
-Requer Node.js 18.17 ou superior.
+Requer Node.js 18.17 ou superior:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Abra http://localhost:3000. Para testar geolocalização fora de localhost, use HTTPS.
+Para testar a conexão com o banco, acesse `GET /api/health`.
 
-## 4. Publicar na Vercel
+## 4. Publicar no Netlify
 
-1. Envie esta pasta para um repositório GitHub.
-2. Na Vercel, escolha **Add New → Project** e importe o repositório.
-3. Em **Settings → Environment Variables**, adicione:
-   - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `APP_URL` com a URL pública, por exemplo `https://onde-estou-seu-nome.vercel.app`
-4. Faça Deploy. Se mudar variáveis depois, faça novo Deploy.
+1. Conecte o repositório GitHub (`LyusHenrique/geocaliza-o`) no Netlify (`Add new site -> Import an existing project`).
+2. O arquivo `netlify.toml` já define `command = "npm run build"` e `publish = ".next"`.
+3. Em **Site configuration -> Environment variables**, adicione `DATABASE_URL`, `DATABASE_SSL` e `APP_URL`.
+4. Faça o deploy.
 
-## Uso
+## 5. Rastreamento 24/7 com tela bloqueada (opcional)
 
-1. Abra o site no seu celular.
-2. Toque em **Criar meu link privado**.
-3. Toque em **Enviar pelo WhatsApp / compartilhar** e mande o link para sua namorada.
-4. Toque em **Ativar minha localização** e permita o acesso.
-5. Para parar definitivamente, toque em **Encerrar e invalidar o link**.
+Depois de criar seu link na tela inicial, abra a seção **Rastreamento 24/7 em segundo plano (OwnTracks / GPSLogger)** e copie a URL `/api/webhook?s=...&k=...`:
 
-Pausar atualizações neste aparelho interrompe o envio, mas mantém a sessão e o link válidos. Encerrar invalida o link.
-
-## Mapa
-
-O mapa utiliza os tiles públicos do OpenStreetMap com a biblioteca Leaflet. A atribuição aos colaboradores do OpenStreetMap aparece no próprio mapa. O marcador personalizado em formato de coração pulsa e se reposiciona quando chegam novas coordenadas.
-
-## Segurança e limitações
-
-- O link de acompanhamento funciona como uma senha: envie somente à pessoa desejada.
-- O segredo do proprietário fica no armazenamento local do navegador do aparelho que criou a sessão.
-- A API usa hash SHA-256 dos segredos no banco.
-- O banco não é acessível diretamente por usuários anônimos; a chave de serviço fica somente no servidor.
-- A localização é dado sensível. Compartilhe apenas com consentimento e encerre quando não precisar mais.
-- Sessões expiram após 24 horas. A limpeza física de registros antigos pode ser automatizada no Supabase.
-- O projeto não promete rastreamento contínuo com o navegador fechado ou em segundo plano.
-# geocaliza-o
-# geocaliza-o
+- **OwnTracks (Android / iOS)**: Preferences -> Connection -> Mode: `HTTP` -> URL: cole a URL do webhook.
+- **GPSLogger (Android)**: Logging Details -> Log to Custom URL -> cole a URL do webhook com parâmetros `&lat=%LAT&lon=%LON&acc=%ACC&spd=%SPD&batt=%BATT`.

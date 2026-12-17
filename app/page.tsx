@@ -1,99 +1,834 @@
- "use client";
-import { useEffect, useRef, useState } from "react";
+"use client";
 
-type Session = { sessionId: string; ownerToken: string; viewerUrl: string; expiresAt: string };
-const fmt = (date: string) => new Date(date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type Session = {
+  sessionId: string;
+  ownerToken: string;
+  viewerUrl: string;
+  webhookUrl?: string;
+  recoveryCode?: string;
+  expiresAt: string | null;
+  label?: string;
+};
+
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
+type WakeLockSentinelLike = {
+  released: boolean;
+  release: () => Promise<void>;
+};
+
+type BatteryManagerLike = {
+  level: number;
+  charging: boolean;
+};
+
+type QueuedPosition = {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  speed: number | null;
+  heading: number | null;
+};
+
+const STORAGE_KEY = "onde-estou-session";
+const AUTOSHARE_KEY = "onde-estou-autoshare";
+
+const DURATION_OPTIONS: { label: string; hours: number | null }[] = [
+  { label: "Permanente", hours: null },
+  { label: "24 horas", hours: 24 },
+  { label: "7 dias", hours: 24 * 7 },
+  { label: "30 dias", hours: 24 * 30 },
+];
+
+const fmt = (date: string | null) =>
+  date
+    ? new Date(date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+    : "Permanente (sem expiração)";
+
+function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [running, setRunning] = useState(false);
-  const [message, setMessage] = useState("Crie um link privado para começar.");
+  const [message, setMessage] = useState("Crie um link privado permanente para começar.");
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "link" | "recovery" | "webhook">("");
+  const [durationHours, setDurationHours] = useState<number | null>(null);
+  const [labelInput, setLabelInput] = useState("Acompanhando meu caminho ❤️");
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const [recoverInput, setRecoverInput] = useState("");
+  const [wakeEnabled, setWakeEnabled] = useState(true);
+  const [wakeActive, setWakeActive] = useState(false);
+  const [pendingRetry, setPendingRetry] = useState(false);
+  const [lastSentAt, setLastSentAt] = useState<string | null>(null);
+  const [lastCoords, setLastCoords] = useState<{
+    lat: number;
+    lon: number;
+    acc: number | null;
+  } | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [busy, setBusy] = useState(false);
+
   const watchId = useRef<number | null>(null);
+  const heartbeatRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
   const sessionRef = useRef<Session | null>(null);
+  const runningRef = useRef(false);
+  const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const wakeEnabledRef = useRef(true);
+  const lastPushRef = useRef<{ time: number; lat: number; lon: number } | null>(null);
+  const pendingQueueRef = useRef<QueuedPosition | null>(null);
 
   useEffect(() => {
-    const raw = localStorage.getItem("onde-estou-session");
-    if (raw) { try { const saved = JSON.parse(raw) as Session; setSession(saved); sessionRef.current = saved; setMessage("Sessão encontrada neste aparelho."); } catch {} }
-    return () => { if (watchId.current !== null) navigator.geolocation?.clearWatch(watchId.current); };
+    wakeEnabledRef.current = wakeEnabled;
+  }, [wakeEnabled]);
+
+  const releaseWakeLock = useCallback(async () => {
+    if (wakeLockRef.current) {
+      try {
+        await wakeLockRef.current.release();
+      } catch {}
+      wakeLockRef.current = null;
+    }
+    setWakeActive(false);
   }, []);
 
-  async function api(body: object) {
-    const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const requestWakeLock = useCallback(async () => {
+    if (!wakeEnabledRef.current || typeof navigator === "undefined") return;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
+    };
+    if (!nav.wakeLock) return;
+    try {
+      const sentinel = await nav.wakeLock.request("screen");
+      wakeLockRef.current = sentinel;
+      setWakeActive(true);
+    } catch {
+      setWakeActive(false);
+    }
+  }, []);
+
+  const api = useCallback(async (body: object) => {
+    const res = await fetch("/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Ocorreu um erro.");
+    if (!res.ok) {
+      const err = new Error(data.error || "Ocorreu um erro.") as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
     return data;
-  }
-  async function create() {
-    setError(""); setMessage("Criando seu link privado...");
-    try {
-      const data = await api({ action: "create" });
-      const next = { sessionId: data.sessionId, ownerToken: data.ownerToken, viewerUrl: data.viewerUrl, expiresAt: data.expiresAt };
-      setSession(next); sessionRef.current = next;
-      localStorage.setItem("onde-estou-session", JSON.stringify(next));
-      setMessage("Link criado. Agora ative sua localização.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar link."); }
-  }
-  function start() {
-    const current = sessionRef.current;
-    if (!current) { setError("Crie um link privado primeiro."); return; }
-    setError("");
-    if (!("geolocation" in navigator)) { setError("Este navegador não oferece suporte à localização."); return; }
-    setMessage("Aguardando autorização de localização...");
-    watchId.current = navigator.geolocation.watchPosition(async (pos) => {
-      try {
-        await api({ action: "update", sessionId: current.sessionId, ownerToken: current.ownerToken,
-          latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy });
-        setRunning(true); setMessage("Sua localização está sendo compartilhada.");
-      } catch (e) { setError(e instanceof Error ? e.message : "Falha ao atualizar."); stopWatch(); }
-    }, (err) => {
+  }, []);
+
+  const stopWatch = useCallback(
+    (clearAutoShare = false) => {
+      if (watchId.current !== null && typeof navigator !== "undefined") {
+        navigator.geolocation?.clearWatch(watchId.current);
+      }
+      watchId.current = null;
+      if (heartbeatRef.current) window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+      if (retryTimerRef.current) window.clearInterval(retryTimerRef.current);
+      retryTimerRef.current = null;
+      pendingQueueRef.current = null;
+      setPendingRetry(false);
+      runningRef.current = false;
       setRunning(false);
-      const msgs: Record<number,string> = { 1: "Permita o acesso à localização nas configurações do navegador.", 2: "Não foi possível determinar sua localização.", 3: "A localização demorou demais. Tente novamente." };
-      setError(msgs[err.code] || "Não foi possível acessar a localização.");
-    }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
-  }
-  function stopWatch() {
-    if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null; setRunning(false);
-  }
-  async function stop() {
-    const current = sessionRef.current;
-    stopWatch(); setError("");
-    if (!current) return;
+      if (clearAutoShare) {
+        localStorage.removeItem(AUTOSHARE_KEY);
+      }
+      releaseWakeLock();
+    },
+    [releaseWakeLock]
+  );
+
+  const readBattery = async (): Promise<{ battery: number | null; charging: boolean | null }> => {
     try {
-      await api({ action: "stop", sessionId: current.sessionId, ownerToken: current.ownerToken });
-      localStorage.removeItem("onde-estou-session"); setSession(null); sessionRef.current = null;
-      setMessage("Compartilhamento encerrado. O link não mostra mais sua localização.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível encerrar."); }
-  }
-  async function copy() {
-    if (!session) return;
-    try { await navigator.clipboard.writeText(session.viewerUrl); setCopied(true); setTimeout(() => setCopied(false), 2200); }
-    catch { setError("Não foi possível copiar automaticamente. Selecione e copie o link."); }
-  }
-  async function share() {
-    if (!session) return;
-    if (navigator.share) { try { await navigator.share({ title: "Onde estou ❤️", text: "Acompanhe minha localização por este link privado:", url: session.viewerUrl }); } catch {} }
-    else copy();
+      const nav = navigator as Navigator & {
+        getBattery?: () => Promise<BatteryManagerLike>;
+      };
+      if (!nav.getBattery) return { battery: null, charging: null };
+      const b = await nav.getBattery();
+      return { battery: Math.round(b.level * 100), charging: b.charging };
+    } catch {
+      return { battery: null, charging: null };
+    }
+  };
+
+  const pushPosition = useCallback(
+    async (pos: QueuedPosition, force = false) => {
+      const current = sessionRef.current;
+      if (!current) return;
+
+      const prev = lastPushRef.current;
+      if (!force && prev) {
+        const elapsed = Date.now() - prev.time;
+        const moved = distanceMeters(prev.lat, prev.lon, pos.latitude, pos.longitude);
+        if (elapsed < 2500 && moved < 20) return;
+      }
+
+      try {
+        const bat = await readBattery();
+        const res = await api({
+          action: "update",
+          sessionId: current.sessionId,
+          ownerToken: current.ownerToken,
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          accuracy: pos.accuracy,
+          speed: pos.speed,
+          heading: pos.heading,
+          battery: bat.battery,
+          charging: bat.charging,
+        });
+        lastPushRef.current = { time: Date.now(), lat: pos.latitude, lon: pos.longitude };
+        pendingQueueRef.current = null;
+        setPendingRetry(false);
+        setError("");
+        setLastSentAt(res.lastSeenAt || new Date().toISOString());
+        setLastCoords({ lat: pos.latitude, lon: pos.longitude, acc: pos.accuracy });
+        setMessage("Sua localização está sendo compartilhada ao vivo.");
+      } catch (e) {
+        const status = (e as { status?: number })?.status;
+        if (status === 403) {
+          setError(e instanceof Error ? e.message : "Sessão expirada ou encerrada.");
+          stopWatch(true);
+          return;
+        }
+        // Transient network/server error: buffer position and retry automatically
+        pendingQueueRef.current = pos;
+        setPendingRetry(true);
+        setMessage("Sem conexão no momento. Reenviando automaticamente assim que voltar...");
+      }
+    },
+    [api, stopWatch]
+  );
+
+  const start = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current) {
+      setError("Crie um link privado primeiro.");
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setError("Este navegador não oferece suporte à localização.");
+      return;
+    }
+
+    if (watchId.current !== null) {
+      navigator.geolocation.clearWatch(watchId.current);
+      watchId.current = null;
+    }
+
+    setError("");
+    setMessage("Aguardando autorização de localização...");
+    localStorage.setItem(AUTOSHARE_KEY, "1");
+    runningRef.current = true;
+    setRunning(true);
+    requestWakeLock();
+
+    const handlePos = (geo: GeolocationPosition, force = false) => {
+      pushPosition(
+        {
+          latitude: geo.coords.latitude,
+          longitude: geo.coords.longitude,
+          accuracy: Number.isFinite(geo.coords.accuracy) ? geo.coords.accuracy : null,
+          speed:
+            geo.coords.speed !== null && Number.isFinite(geo.coords.speed)
+              ? geo.coords.speed
+              : null,
+          heading:
+            geo.coords.heading !== null && Number.isFinite(geo.coords.heading)
+              ? geo.coords.heading
+              : null,
+        },
+        force
+      );
+    };
+
+    watchId.current = navigator.geolocation.watchPosition(
+      (pos) => handlePos(pos),
+      (err) => {
+        if (err.code === 1) {
+          setError("Permita o acesso à localização nas configurações do navegador.");
+          stopWatch(true);
+          return;
+        }
+        setMessage("Sinal de GPS fraco. Tentando novamente...");
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
+    );
+
+    if (heartbeatRef.current) window.clearInterval(heartbeatRef.current);
+    heartbeatRef.current = window.setInterval(() => {
+      if (!runningRef.current) return;
+      const last = lastPushRef.current?.time || 0;
+      if (Date.now() - last > 18000) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => handlePos(pos, true),
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+        );
+      }
+    }, 20000);
+
+    if (retryTimerRef.current) window.clearInterval(retryTimerRef.current);
+    retryTimerRef.current = window.setInterval(() => {
+      if (pendingQueueRef.current && navigator.onLine) {
+        pushPosition(pendingQueueRef.current, true);
+      }
+    }, 5000);
+  }, [pushPosition, requestWakeLock, stopWatch]);
+
+  // Initial load: restore and validate local session, plus auto-resume if enabled
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw) as Session;
+        setSession(saved);
+        sessionRef.current = saved;
+        if (saved.label) setLabelInput(saved.label);
+        setMessage("Validando sessão salva...");
+
+        api({
+          action: "status",
+          sessionId: saved.sessionId,
+          ownerToken: saved.ownerToken,
+        })
+          .then((st) => {
+            const updated: Session = {
+              ...saved,
+              label: st.label,
+              expiresAt: st.expiresAt,
+              webhookUrl: st.webhookUrl || saved.webhookUrl,
+            };
+            setSession(updated);
+            sessionRef.current = updated;
+            setLabelInput(st.label);
+            if (st.lastSeenAt) setLastSentAt(st.lastSeenAt);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+            if (localStorage.getItem(AUTOSHARE_KEY) === "1") {
+              start();
+            } else {
+              setMessage("Sessão ativa neste aparelho.");
+            }
+          })
+          .catch((e) => {
+            const status = (e as { status?: number })?.status;
+            if (status === 404 || status === 400) {
+              localStorage.removeItem(STORAGE_KEY);
+              localStorage.removeItem(AUTOSHARE_KEY);
+              setSession(null);
+              sessionRef.current = null;
+              setMessage("Sua sessão anterior foi encerrada. Crie um novo link.");
+            } else {
+              setMessage("Sessão encontrada (modo offline).");
+              if (localStorage.getItem(AUTOSHARE_KEY) === "1") start();
+            }
+          });
+      } catch {}
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && runningRef.current) {
+        requestWakeLock();
+        navigator.geolocation?.getCurrentPosition(
+          (pos) =>
+            pushPosition(
+              {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                speed: pos.coords.speed,
+                heading: pos.coords.heading,
+              },
+              true
+            ),
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 }
+        );
+      }
+    };
+
+    const onOnline = () => {
+      if (pendingQueueRef.current) {
+        pushPosition(pendingQueueRef.current, true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+      stopWatch(false);
+    };
+  }, [api, pushPosition, requestWakeLock, start, stopWatch]);
+
+  async function create() {
+    setBusy(true);
+    setError("");
+    setMessage("Criando seu link privado...");
+    try {
+      const data = await api({
+        action: "create",
+        durationHours,
+        label: labelInput,
+      });
+      const next: Session = {
+        sessionId: data.sessionId,
+        ownerToken: data.ownerToken,
+        viewerUrl: data.viewerUrl,
+        webhookUrl: data.webhookUrl,
+        recoveryCode: data.recoveryCode,
+        expiresAt: data.expiresAt,
+        label: data.label,
+      };
+      setSession(next);
+      sessionRef.current = next;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setMessage("Link criado! Salve seu código de recuperação e ative a localização.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao criar link.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <main className="shell">
-    <header className="top"><div className="brand"><span className="brandIcon">♥</span> Onde estou ❤️</div><span className="pill">PRIVADO · 24 HORAS</span></header>
-    <section className="hero"><div className="eyebrow">Mesmo longe, pertinho do coração</div><h1>Deixe quem você ama pertinho.</h1><p>Um jeitinho carinhoso de mostrar por onde você está. Ela acompanha seu caminho por um link, sem instalar nada.</p></section>
-    <section className="panel stack">
-      <div className="status"><span className={`dot ${running ? "live" : ""}`}></span>{running ? "Compartilhamento ativo" : "Compartilhamento pausado"}</div>
-      {!session ? <button className="btn primary" onClick={create}>Criar meu link privado</button> : <>
-        <div className="field"><label>Link privado para enviar a ela</label><div className="linkbox">{session.viewerUrl}</div></div>
-        <div className="actions"><button className="btn primary" onClick={share}>Enviar pelo WhatsApp / compartilhar</button><button className="btn secondary" onClick={copy}>{copied ? "Link copiado ✓" : "Copiar link"}</button></div>
-        <div className="note">Este link é secreto. Qualquer pessoa que o receber poderá ver sua localização enquanto o compartilhamento estiver ativo.</div>
-        {!running ? <button className="btn primary" onClick={start}>Ativar minha localização</button> : <button className="btn secondary" onClick={stopWatch}>Pausar atualizações neste aparelho</button>}
-        <button className="btn danger" onClick={stop}>Encerrar e invalidar o link</button>
-        <div className="note">Link válido até {fmt(session.expiresAt)}. Para continuar depois, crie um novo link.</div>
-      </>}
-      <div className="status">{message}</div>
-      {error && <div className="error">{error}</div>}
-    </section>
-    <div className="footer">Sua localização só é enviada depois da sua autorização. O navegador pode interromper atualizações quando a tela é bloqueada ou o aparelho economiza bateria. Mantenha esta página aberta para maior continuidade.<br/>Cada quilômetro fica mais leve quando alguém espera por você. ❤️</div>
-  </main>;
+  async function recoverSession() {
+    if (!recoverInput.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api({ action: "recover", recoveryCode: recoverInput.trim() });
+      const next: Session = {
+        sessionId: data.sessionId,
+        ownerToken: data.ownerToken,
+        viewerUrl: "",
+        webhookUrl: data.webhookUrl,
+        expiresAt: data.expiresAt,
+        label: data.label,
+      };
+      setSession(next);
+      sessionRef.current = next;
+      setLabelInput(data.label || "Acompanhando meu caminho ❤️");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setRecoverOpen(false);
+      setRecoverInput("");
+      setMessage(
+        "Sessão recuperada neste aparelho! O link anterior dela continua funcionando. Se precisar reenviar o link, toque em 'Gerar novo link'."
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível recuperar a sessão.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveMeta() {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api({
+        action: "meta",
+        sessionId: session.sessionId,
+        ownerToken: session.ownerToken,
+        label: labelInput,
+      });
+      const next = { ...session, label: data.label, expiresAt: data.expiresAt };
+      setSession(next);
+      sessionRef.current = next;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setMessage("Recado atualizado no mapa.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao salvar recado.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rotateViewer() {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api({
+        action: "rotate_viewer",
+        sessionId: session.sessionId,
+        ownerToken: session.ownerToken,
+      });
+      const next = { ...session, viewerUrl: data.viewerUrl };
+      setSession(next);
+      sessionRef.current = next;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setMessage("Novo link gerado. O link anterior foi invalidado.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao gerar novo link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearTrail() {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api({
+        action: "clear_trail",
+        sessionId: session.sessionId,
+        ownerToken: session.ownerToken,
+      });
+      setMessage("Histórico de trajeto limpo.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao limpar trajeto.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    const current = sessionRef.current;
+    stopWatch(true);
+    setError("");
+    if (!current) return;
+    try {
+      await api({
+        action: "stop",
+        sessionId: current.sessionId,
+        ownerToken: current.ownerToken,
+      });
+      localStorage.removeItem(STORAGE_KEY);
+      setSession(null);
+      sessionRef.current = null;
+      setLastSentAt(null);
+      setLastCoords(null);
+      setMessage("Compartilhamento encerrado. O link não mostra mais sua localização.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível encerrar.");
+    }
+  }
+
+  async function copyText(text: string, which: "link" | "recovery" | "webhook") {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(which);
+      setTimeout(() => setCopied(""), 2200);
+    } catch {
+      setError("Não foi possível copiar automaticamente. Selecione e copie manualmente.");
+    }
+  }
+
+  async function share() {
+    if (!session?.viewerUrl) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Onde estou ❤️",
+          text: "Acompanhe minha localização por este link privado:",
+          url: session.viewerUrl,
+        });
+      } catch {}
+    } else {
+      copyText(session.viewerUrl, "link");
+    }
+  }
+
+  async function handleInstall() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") setInstallPrompt(null);
+  }
+
+  return (
+    <main className="shell">
+      <header className="top">
+        <div className="brand">
+          <span className="brandIcon">♥</span> Onde estou ❤️
+        </div>
+        <span className="pill">
+          {session ? (session.expiresAt ? "TEMPORÁRIO" : "PERMANENTE") : "TEMPO REAL"}
+        </span>
+      </header>
+
+      <section className="hero">
+        <div className="eyebrow">Mesmo longe, pertinho do coração</div>
+        <h1>Deixe quem você ama pertinho.</h1>
+        <p>
+          Um app privado e persistente para mostrar seu caminho ao vivo por um link único, sem
+          criar conta.
+        </p>
+      </section>
+
+      {installPrompt && (
+        <section className="installBanner">
+          <span>Instale como aplicativo na tela inicial para abrir mais rápido.</span>
+          <button type="button" className="miniBtn active" onClick={handleInstall}>
+            Instalar app
+          </button>
+        </section>
+      )}
+
+      <section className="panel stack">
+        <div className="statusRow">
+          <div className="status">
+            <span className={`dot ${running ? (pendingRetry ? "amber" : "live") : ""}`} />
+            {running
+              ? pendingRetry
+                ? "Reconectando envio..."
+                : "Compartilhamento ativo"
+              : "Compartilhamento pausado"}
+          </div>
+          {running && (
+            <button
+              type="button"
+              className={`miniBtn ${wakeEnabled && wakeActive ? "active" : ""}`}
+              onClick={() => {
+                const next = !wakeEnabled;
+                setWakeEnabled(next);
+                wakeEnabledRef.current = next;
+                if (next) requestWakeLock();
+                else releaseWakeLock();
+              }}
+            >
+              {wakeEnabled && wakeActive ? "Tela sempre ativa ✓" : "Manter tela ativa"}
+            </button>
+          )}
+        </div>
+
+        {!session ? (
+          <>
+            <div className="field">
+              <label>Recado exibido no mapa</label>
+              <input
+                value={labelInput}
+                maxLength={120}
+                onChange={(e) => setLabelInput(e.target.value)}
+                placeholder="Ex.: Indo te ver ❤️"
+              />
+            </div>
+
+            <div className="field">
+              <label>Duração do link</label>
+              <div className="pillGroup">
+                {DURATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    className={`choicePill ${durationHours === opt.hours ? "selected" : ""}`}
+                    onClick={() => setDurationHours(opt.hours)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button className="btn primary" onClick={create} disabled={busy}>
+              Criar meu link privado
+            </button>
+
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setRecoverOpen((v) => !v)}
+            >
+              {recoverOpen ? "Fechar recuperação" : "Já tenho um código de recuperação"}
+            </button>
+
+            {recoverOpen && (
+              <div className="drawer stack">
+                <div className="field">
+                  <label>Código de recuperação (ex.: XXXX-XXXX-XXXX)</label>
+                  <input
+                    value={recoverInput}
+                    onChange={(e) => setRecoverInput(e.target.value)}
+                    placeholder="Cole o código salvo anteriormente"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={recoverSession}
+                  disabled={busy || !recoverInput.trim()}
+                >
+                  Recuperar sessão neste aparelho
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {session.viewerUrl ? (
+              <>
+                <div className="field">
+                  <label>Link privado para enviar a ela</label>
+                  <div className="linkbox">{session.viewerUrl}</div>
+                </div>
+                <div className="actions">
+                  <button className="btn primary" onClick={share}>
+                    Enviar pelo WhatsApp / compartilhar
+                  </button>
+                  <button
+                    className="btn secondary"
+                    onClick={() => copyText(session.viewerUrl, "link")}
+                  >
+                    {copied === "link" ? "Link copiado ✓" : "Copiar link"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="note">
+                Sessão recuperada! O link enviado anteriormente continua ativo. Caso queira um
+                novo link para copiar, toque em &ldquo;Gerar novo link&rdquo; abaixo.
+              </div>
+            )}
+
+            {session.recoveryCode && (
+              <div className="recoveryBox">
+                <div>
+                  <small>Código de recuperação (guarde para usar em outro celular)</small>
+                  <strong>{session.recoveryCode}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="miniBtn"
+                  onClick={() => copyText(session.recoveryCode!, "recovery")}
+                >
+                  {copied === "recovery" ? "Copiado ✓" : "Copiar"}
+                </button>
+              </div>
+            )}
+
+            <div className="field">
+              <label>Recado no mapa</label>
+              <div className="inlineInput">
+                <input
+                  value={labelInput}
+                  maxLength={120}
+                  onChange={(e) => setLabelInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="miniBtn active"
+                  onClick={saveMeta}
+                  disabled={busy}
+                >
+                  Salvar
+                </button>
+              </div>
+            </div>
+
+            {!running ? (
+              <button className="btn primary" onClick={start}>
+                Ativar minha localização em tempo real
+              </button>
+            ) : (
+              <button className="btn secondary" onClick={() => stopWatch(true)}>
+                Pausar atualizações neste aparelho
+              </button>
+            )}
+
+            {(lastSentAt || lastCoords) && (
+              <div className="infoGrid">
+                <div className="info">
+                  <small>Último envio</small>
+                  <strong>
+                    {lastSentAt ? new Date(lastSentAt).toLocaleTimeString("pt-BR") : "—"}
+                  </strong>
+                </div>
+                <div className="info">
+                  <small>Precisão GPS</small>
+                  <strong>
+                    {lastCoords?.acc != null ? `± ${Math.round(lastCoords.acc)} m` : "—"}
+                  </strong>
+                </div>
+              </div>
+            )}
+
+            <div className="actions">
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={rotateViewer}
+                disabled={busy}
+              >
+                Gerar novo link
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={clearTrail}
+                disabled={busy}
+              >
+                Limpar trajeto
+              </button>
+            </div>
+
+            {session.webhookUrl && (
+              <details className="drawer">
+                <summary>Rastreamento 24/7 em segundo plano (OwnTracks / GPSLogger)</summary>
+                <div className="stack" style={{ marginTop: 10 }}>
+                  <p className="note" style={{ textAlign: "left" }}>
+                    Navegadores mobile pausam o GPS quando a tela bloqueia. Para manter 24/7 em
+                    segundo plano no Android ou iPhone, cole esta URL no app{" "}
+                    <strong>OwnTracks</strong> (modo HTTP) ou <strong>GPSLogger</strong>:
+                  </p>
+                  <div className="linkbox">{session.webhookUrl}</div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => copyText(session.webhookUrl!, "webhook")}
+                  >
+                    {copied === "webhook" ? "URL do webhook copiada ✓" : "Copiar URL do webhook"}
+                  </button>
+                </div>
+              </details>
+            )}
+
+            <button className="btn danger" onClick={stop}>
+              Encerrar e invalidar o link
+            </button>
+            <div className="note">Validade: {fmt(session.expiresAt)}</div>
+          </>
+        )}
+
+        <div className="status">{message}</div>
+        {error && <div className="error">{error}</div>}
+      </section>
+
+      <div className="footer">
+        Sua localização só é enviada após sua autorização. Com a opção &ldquo;Tela sempre
+        ativa&rdquo; ou o webhook em segundo plano, seu trajeto permanece contínuo. ❤️
+      </div>
+    </main>
+  );
 }

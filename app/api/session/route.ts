@@ -1,64 +1,291 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db, env, hashToken, newToken } from "@/lib/server";
+import {
+  getAppUrl,
+  hashToken,
+  newRecoveryCode,
+  newToken,
+  normalizeRecoveryCode,
+  query,
+  recordLocationUpdate,
+} from "@/lib/server";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function fail(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
+
 function sameOrigin(req: NextRequest) {
   const origin = req.headers.get("origin");
   if (!origin) return true;
-  try { return new URL(origin).host === req.nextUrl.host; } catch { return false; }
+  try {
+    return new URL(origin).host === req.nextUrl.host;
+  } catch {
+    return false;
+  }
+}
+
+function isValidUuid(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
+function parseExpiresAt(durationHours: unknown): string | null {
+  if (durationHours === null || durationHours === undefined || durationHours === "") {
+    return null;
+  }
+  const n = Number(durationHours);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const clamped = Math.min(n, 24 * 365 * 5);
+  return new Date(Date.now() + clamped * 3600 * 1000).toISOString();
+}
+
+function sanitizeLabel(label: unknown): string {
+  if (typeof label !== "string") return "Acompanhando meu caminho ❤️";
+  const trimmed = label.trim().slice(0, 120);
+  return trimmed || "Acompanhando meu caminho ❤️";
+}
+
+function buildUrls(appUrl: string, sessionId: string, ownerToken: string, viewerToken?: string) {
+  return {
+    viewerUrl: viewerToken ? `${appUrl}/acompanhar?t=${encodeURIComponent(viewerToken)}` : undefined,
+    webhookUrl: `${appUrl}/api/webhook?s=${encodeURIComponent(sessionId)}&k=${encodeURIComponent(ownerToken)}`,
+  };
 }
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return fail("Origem não autorizada.", 403);
+
   try {
     const body = await req.json();
-    const action = body.action;
+    const action = body?.action;
+    const appUrl = getAppUrl(req);
 
     if (action === "create") {
       const ownerToken = newToken();
       const viewerToken = newToken();
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-      const rows = await db("location_sessions", {
-        method: "POST",
-        body: JSON.stringify({
-          owner_hash: hashToken(ownerToken),
-          viewer_hash: hashToken(viewerToken),
-          active: true,
-          expires_at: expiresAt
-        })
-      });
-      const row = rows[0];
+      const recoveryCode = newRecoveryCode();
+      const label = sanitizeLabel(body.label);
+      const expiresAt = parseExpiresAt(body.durationHours);
+
+      const inserted = await query<{ id: string; expires_at: string | null; label: string }>(
+        `INSERT INTO public.location_sessions
+           (owner_hash, viewer_hash, recovery_hash, label, active, expires_at)
+         VALUES ($1, $2, $3, $4, true, $5)
+         RETURNING id, expires_at, label`,
+        [
+          hashToken(ownerToken),
+          hashToken(viewerToken),
+          hashToken(normalizeRecoveryCode(recoveryCode)),
+          label,
+          expiresAt,
+        ]
+      );
+
+      const row = inserted.rows[0];
       if (!row?.id) throw new Error("Não foi possível criar a sessão.");
-      const appUrl = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+
+      const urls = buildUrls(appUrl, row.id, ownerToken, viewerToken);
       return NextResponse.json({
-        sessionId: row.id, ownerToken,
-        viewerUrl: `${appUrl}/acompanhar?t=${encodeURIComponent(viewerToken)}`,
-        expiresAt
+        sessionId: row.id,
+        ownerToken,
+        recoveryCode,
+        viewerUrl: urls.viewerUrl,
+        webhookUrl: urls.webhookUrl,
+        expiresAt: row.expires_at,
+        label: row.label,
       });
     }
 
-    if (action === "update") {
-      const { sessionId, ownerToken, latitude, longitude, accuracy } = body;
-      if (!sessionId || !ownerToken || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return fail("Dados de localização inválidos.");
-      const rows = await db(`location_sessions?id=eq.${encodeURIComponent(sessionId)}&owner_hash=eq.${hashToken(ownerToken)}&active=eq.true&expires_at=gt.${encodeURIComponent(new Date().toISOString())}`, {
-        method: "PATCH",
-        body: JSON.stringify({ latitude, longitude, accuracy: Number.isFinite(accuracy) ? accuracy : null, updated_at: new Date().toISOString() })
+    if (action === "status") {
+      const { sessionId, ownerToken } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.", 400);
+      }
+      const res = await query<{
+        id: string;
+        label: string;
+        expires_at: string | null;
+        last_seen_at: string | null;
+        latitude: number | null;
+        longitude: number | null;
+        point_count: string;
+      }>(
+        `SELECT s.id, s.label, s.expires_at, s.last_seen_at, s.latitude, s.longitude,
+                (SELECT count(*) FROM public.location_points p WHERE p.session_id = s.id) AS point_count
+           FROM public.location_sessions s
+          WHERE s.id = $1::uuid
+            AND s.owner_hash = $2
+            AND s.active = true
+            AND (s.expires_at IS NULL OR s.expires_at > now())
+          LIMIT 1`,
+        [sessionId, hashToken(ownerToken)]
+      );
+      const row = res.rows[0];
+      if (!row) return fail("Sessão encerrada ou expirada.", 404);
+
+      const urls = buildUrls(appUrl, row.id, ownerToken);
+      return NextResponse.json({
+        valid: true,
+        label: row.label,
+        expiresAt: row.expires_at,
+        lastSeenAt: row.last_seen_at,
+        latitude: row.latitude,
+        longitude: row.longitude,
+        pointCount: Number(row.point_count || 0),
+        webhookUrl: urls.webhookUrl,
       });
-      if (!rows.length) return fail("Sessão inválida, encerrada ou expirada.", 403);
+    }
+
+    if (action === "recover") {
+      const rawCode = typeof body.recoveryCode === "string" ? body.recoveryCode : "";
+      const normalized = normalizeRecoveryCode(rawCode);
+      if (normalized.length < 8) return fail("Código de recuperação inválido.", 400);
+
+      const newOwnerToken = newToken();
+      const updated = await query<{
+        id: string;
+        label: string;
+        expires_at: string | null;
+        last_seen_at: string | null;
+      }>(
+        `UPDATE public.location_sessions
+            SET owner_hash = $2,
+                updated_at = now()
+          WHERE recovery_hash = $1
+            AND active = true
+            AND (expires_at IS NULL OR expires_at > now())
+          RETURNING id, label, expires_at, last_seen_at`,
+        [hashToken(normalized), hashToken(newOwnerToken)]
+      );
+
+      const row = updated.rows[0];
+      if (!row) return fail("Código não encontrado, encerrado ou expirado.", 404);
+
+      const urls = buildUrls(appUrl, row.id, newOwnerToken);
+      return NextResponse.json({
+        sessionId: row.id,
+        ownerToken: newOwnerToken,
+        label: row.label,
+        expiresAt: row.expires_at,
+        lastSeenAt: row.last_seen_at,
+        webhookUrl: urls.webhookUrl,
+      });
+    }
+
+    if (action === "rotate_viewer") {
+      const { sessionId, ownerToken } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.", 400);
+      }
+      const nextViewerToken = newToken();
+      const updated = await query<{ id: string }>(
+        `UPDATE public.location_sessions
+            SET viewer_hash = $3,
+                updated_at = now()
+          WHERE id = $1::uuid
+            AND owner_hash = $2
+            AND active = true
+            AND (expires_at IS NULL OR expires_at > now())
+          RETURNING id`,
+        [sessionId, hashToken(ownerToken), hashToken(nextViewerToken)]
+      );
+      if (!updated.rows.length) return fail("Sessão inválida, encerrada ou expirada.", 403);
+      const urls = buildUrls(appUrl, sessionId, ownerToken, nextViewerToken);
+      return NextResponse.json({ viewerUrl: urls.viewerUrl });
+    }
+
+    if (action === "meta") {
+      const { sessionId, ownerToken } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.", 400);
+      }
+      const hasLabel = typeof body.label === "string";
+      const hasDuration = "durationHours" in body;
+      if (!hasLabel && !hasDuration) return fail("Nada para atualizar.");
+
+      const nextLabel = hasLabel ? sanitizeLabel(body.label) : null;
+      const nextExpiresAt = hasDuration ? parseExpiresAt(body.durationHours) : undefined;
+
+      const updated = await query<{ label: string; expires_at: string | null }>(
+        `UPDATE public.location_sessions
+            SET label = COALESCE($3, label),
+                expires_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE expires_at END,
+                updated_at = now()
+          WHERE id = $1::uuid
+            AND owner_hash = $2
+            AND active = true
+            AND (expires_at IS NULL OR expires_at > now())
+          RETURNING label, expires_at`,
+        [sessionId, hashToken(ownerToken), nextLabel, hasDuration, nextExpiresAt ?? null]
+      );
+      const row = updated.rows[0];
+      if (!row) return fail("Sessão inválida, encerrada ou expirada.", 403);
+      return NextResponse.json({ ok: true, label: row.label, expiresAt: row.expires_at });
+    }
+
+    if (action === "update") {
+      const { sessionId, ownerToken, latitude, longitude, accuracy, speed, heading, battery, charging } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Dados de localização inválidos.");
+      }
+      const result = await recordLocationUpdate({
+        sessionId,
+        ownerToken,
+        latitude,
+        longitude,
+        accuracy,
+        speed,
+        heading,
+        battery,
+        charging,
+      });
+      if (!result) return fail("Sessão inválida, encerrada ou expirada.", 403);
+      return NextResponse.json(result);
+    }
+
+    if (action === "clear_trail") {
+      const { sessionId, ownerToken } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.");
+      }
+      const owned = await query<{ id: string }>(
+        `SELECT id FROM public.location_sessions
+          WHERE id = $1::uuid AND owner_hash = $2 AND active = true LIMIT 1`,
+        [sessionId, hashToken(ownerToken)]
+      );
+      if (!owned.rows.length) return fail("Sessão inválida ou encerrada.", 403);
+      await query(`DELETE FROM public.location_points WHERE session_id = $1::uuid`, [sessionId]);
       return NextResponse.json({ ok: true });
     }
 
     if (action === "stop") {
       const { sessionId, ownerToken } = body;
-      if (!sessionId || !ownerToken) return fail("Sessão inválida.");
-      const rows = await db(`location_sessions?id=eq.${encodeURIComponent(sessionId)}&owner_hash=eq.${hashToken(ownerToken)}&active=eq.true`, {
-        method: "PATCH", body: JSON.stringify({ active: false, latitude: null, longitude: null, updated_at: new Date().toISOString() })
-      });
-      if (!rows.length) return fail("Não foi possível encerrar a sessão.", 403);
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.");
+      }
+      const stopped = await query<{ id: string }>(
+        `UPDATE public.location_sessions
+            SET active = false,
+                latitude = NULL,
+                longitude = NULL,
+                accuracy = NULL,
+                speed = NULL,
+                heading = NULL,
+                battery = NULL,
+                charging = NULL,
+                updated_at = now()
+          WHERE id = $1::uuid
+            AND owner_hash = $2
+            AND active = true
+          RETURNING id`,
+        [sessionId, hashToken(ownerToken)]
+      );
+      if (!stopped.rows.length) return fail("Não foi possível encerrar a sessão.", 403);
+      await query(`DELETE FROM public.location_points WHERE session_id = $1::uuid`, [sessionId]);
       return NextResponse.json({ ok: true });
     }
 
@@ -72,12 +299,83 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const token = req.nextUrl.searchParams.get("t");
-    if (!token) return fail("Link inválido.");
-    const rows = await db(`location_sessions?select=latitude,longitude,accuracy,updated_at,active,expires_at&viewer_hash=eq.${hashToken(token)}&limit=1`);
-    const row = rows[0];
-    if (!row || !row.active || new Date(row.expires_at).getTime() < Date.now()) return fail("Este compartilhamento foi encerrado ou expirou.", 404);
-    if (row.latitude == null || row.longitude == null) return NextResponse.json({ waiting: true, active: true });
-    return NextResponse.json({ ...row, waiting: false });
+    if (!token) return fail("Link inválido.", 400);
+
+    const res = await query<{
+      id: string;
+      label: string;
+      latitude: number | null;
+      longitude: number | null;
+      accuracy: number | null;
+      speed: number | null;
+      heading: number | null;
+      battery: number | null;
+      charging: boolean | null;
+      updated_at: string;
+      last_seen_at: string | null;
+      active: boolean;
+      expires_at: string | null;
+    }>(
+      `SELECT id, label, latitude, longitude, accuracy, speed, heading,
+              battery, charging, updated_at, last_seen_at, active, expires_at
+         FROM public.location_sessions
+        WHERE viewer_hash = $1
+        LIMIT 1`,
+      [hashToken(token)]
+    );
+
+    const row = res.rows[0];
+    if (
+      !row ||
+      !row.active ||
+      (row.expires_at && new Date(row.expires_at).getTime() < Date.now())
+    ) {
+      return fail("Este compartilhamento foi encerrado ou expirou.", 404);
+    }
+
+    if (row.latitude == null || row.longitude == null) {
+      return NextResponse.json({
+        waiting: true,
+        active: true,
+        label: row.label,
+        expires_at: row.expires_at,
+        trail: [],
+      });
+    }
+
+    const trailRes = await query<{
+      latitude: number;
+      longitude: number;
+      recorded_at: string;
+    }>(
+      `SELECT latitude, longitude, recorded_at
+         FROM (
+           SELECT latitude, longitude, recorded_at
+             FROM public.location_points
+            WHERE session_id = $1::uuid
+            ORDER BY recorded_at DESC
+            LIMIT 150
+         ) recent
+        ORDER BY recorded_at ASC`,
+      [row.id]
+    );
+
+    return NextResponse.json({
+      waiting: false,
+      active: true,
+      label: row.label,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      accuracy: row.accuracy,
+      speed: row.speed,
+      heading: row.heading,
+      battery: row.battery,
+      charging: row.charging,
+      updated_at: row.updated_at,
+      last_seen_at: row.last_seen_at || row.updated_at,
+      expires_at: row.expires_at,
+      trail: trailRes.rows.map((p) => [p.latitude, p.longitude] as [number, number]),
+    });
   } catch (e) {
     console.error(e);
     return fail("Não foi possível consultar a localização.", 500);
