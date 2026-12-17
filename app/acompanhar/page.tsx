@@ -181,7 +181,14 @@ export default function Follow() {
               )}
             </div>
             <div className="musicMeta">
-              <small>Ouvindo agora</small>
+              <small className="musicEyebrow">
+                <span className="eqInline" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                Ouvindo agora
+              </small>
               <strong>{loc.music.title}</strong>
               {loc.music.artist && <span>{loc.music.artist}</span>}
             </div>

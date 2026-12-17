@@ -32,11 +32,19 @@ button,input{font:inherit}.shell{width:min(100% - 32px,760px);margin:0 auto;padd
 .drawer input{background:#130d15;border:1px solid #503044;border-radius:12px;padding:11px 13px;color:white;outline:none;width:100%}
 .drawer input:focus{border-color:#ff6488}
 .musicPill{background:#221320;border:1px solid #573449;border-radius:10px;padding:8px 11px;font-size:12px;color:#ffdbe7;overflow-wrap:anywhere}
+.spotifyBtn{background:linear-gradient(100deg,#1ed760,#169c46);color:#09180e;box-shadow:0 8px 24px #1db95433}
+.spotifyBadge{border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700;background:#1db95424;color:#6ef09c;border:1px solid #1db95455}
 .musicCard{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#251423,#170f18);border:1px solid #573449;border-radius:16px;padding:11px 13px}
 .musicThumb{width:46px;height:46px;border-radius:11px;background:#2f192b;border:1px solid #573449;overflow:hidden;display:grid;place-items:center;flex-shrink:0}
 .musicThumb img{width:100%;height:100%;object-fit:cover;display:block}
 .musicMeta{flex:1;min-width:0;display:grid;gap:2px}
 .musicMeta small{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#ff9ab7;font-weight:700}
+.musicEyebrow{display:flex;align-items:center;gap:6px}
+.eqInline{display:inline-flex;align-items:flex-end;gap:2px;height:10px}
+.eqInline span{width:2.5px;border-radius:2px;background:#1ed760;animation:eqMini .75s ease-in-out infinite alternate}
+.eqInline span:nth-child(2){animation-delay:.18s}
+.eqInline span:nth-child(3){animation-delay:.35s}
+@keyframes eqMini{0%{height:3px}100%{height:10px}}
 .musicMeta strong{font-size:14px;color:#fff3f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .musicMeta span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .eqBars{display:flex;align-items:flex-end;gap:3px;height:18px}

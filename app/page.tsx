@@ -80,6 +80,9 @@ export default function Home() {
   const [musicTitleInput, setMusicTitleInput] = useState("");
   const [musicArtistInput, setMusicArtistInput] = useState("");
   const [currentMusic, setCurrentMusic] = useState<MusicInfo | null>(null);
+  const [spotifyEnabled, setSpotifyEnabled] = useState(false);
+  const [spotifyConnected, setSpotifyConnected] = useState(false);
+  const [spotifyBanner, setSpotifyBanner] = useState<"" | "connected" | "error">("");
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverInput, setRecoverInput] = useState("");
   const [wakeEnabled, setWakeEnabled] = useState(true);
@@ -308,6 +311,15 @@ export default function Home() {
   }, [pushPosition, requestWakeLock, stopWatch]);
 
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const spStatus = sp.get("spotify");
+    if (spStatus === "connected" || spStatus === "error") {
+      setSpotifyBanner(spStatus);
+      sp.delete("spotify");
+      const clean = sp.toString();
+      window.history.replaceState({}, "", clean ? `${window.location.pathname}?${clean}` : window.location.pathname);
+    }
+
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -339,6 +351,8 @@ export default function Home() {
             sessionRef.current = updated;
             setLabelInput(st.label);
             setCurrentMusic(st.music || null);
+            setSpotifyEnabled(Boolean(st.spotifyEnabled));
+            setSpotifyConnected(Boolean(st.spotifyConnected));
             if (st.music?.title) setMusicTitleInput(st.music.title);
             if (st.music?.artist) setMusicArtistInput(st.music.artist);
             if (st.lastSeenAt) setLastSentAt(st.lastSeenAt);
@@ -425,6 +439,8 @@ export default function Home() {
       setSession(next);
       sessionRef.current = next;
       setCurrentMusic(null);
+      setSpotifyEnabled(Boolean(data.spotifyEnabled));
+      setSpotifyConnected(false);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setMessage("Link criado! Salve seu código de recuperação e ative a localização.");
     } catch (e) {
@@ -451,6 +467,8 @@ export default function Home() {
       setSession(next);
       sessionRef.current = next;
       setLabelInput(data.label || "Acompanhando meu caminho ❤️");
+      setSpotifyEnabled(Boolean(data.spotifyEnabled));
+      setSpotifyConnected(Boolean(data.spotifyConnected));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setRecoverOpen(false);
       setRecoverInput("");
@@ -517,6 +535,52 @@ export default function Home() {
     }
   }
 
+  async function connectSpotify() {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/spotify/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: session.sessionId,
+          ownerToken: session.ownerToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.authUrl) {
+        throw new Error(data.error || "Não foi possível conectar ao Spotify.");
+      }
+      window.location.href = data.authUrl;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao conectar Spotify.");
+      setBusy(false);
+    }
+  }
+
+  async function disconnectSpotify() {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api({
+        action: "disconnect_spotify",
+        sessionId: session.sessionId,
+        ownerToken: session.ownerToken,
+      });
+      setSpotifyConnected(false);
+      setCurrentMusic(null);
+      setMusicTitleInput("");
+      setMusicArtistInput("");
+      setMessage("Spotify desconectado.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao desconectar Spotify.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function rotateViewer() {
     if (!session) return;
     setBusy(true);
@@ -572,6 +636,7 @@ export default function Home() {
       setSession(null);
       sessionRef.current = null;
       setCurrentMusic(null);
+      setSpotifyConnected(false);
       setMusicTitleInput("");
       setMusicArtistInput("");
       setLastSentAt(null);
@@ -796,49 +861,104 @@ export default function Home() {
             <div className="drawer stack">
               <div className="statusRow">
                 <strong style={{ fontSize: 13, color: "#ffdbe7" }}>Ouvindo agora 🎵</strong>
-                {currentMusic && (
-                  <button
-                    type="button"
-                    className="miniBtn"
-                    onClick={() => saveMusic(true)}
-                    disabled={busy}
-                  >
-                    Limpar
-                  </button>
+                {spotifyConnected ? (
+                  <span className="spotifyBadge">Spotify conectado · automático ✓</span>
+                ) : (
+                  currentMusic && (
+                    <button
+                      type="button"
+                      className="miniBtn"
+                      onClick={() => saveMusic(true)}
+                      disabled={busy}
+                    >
+                      Limpar
+                    </button>
+                  )
                 )}
               </div>
-              {currentMusic && (
-                <div className="musicPill">
-                  <span>
-                    ♫ {currentMusic.title}
-                    {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
-                  </span>
+
+              {spotifyBanner === "connected" && (
+                <div className="success">
+                  Spotify conectado! A música atual agora sincroniza automaticamente no mapa.
                 </div>
               )}
-              <div className="field">
-                <input
-                  value={musicTitleInput}
-                  maxLength={300}
-                  onChange={(e) => setMusicTitleInput(e.target.value)}
-                  placeholder="Nome da música ou link do Spotify / YouTube"
-                />
-              </div>
-              <div className="inlineInput">
-                <input
-                  value={musicArtistInput}
-                  maxLength={100}
-                  onChange={(e) => setMusicArtistInput(e.target.value)}
-                  placeholder="Artista (opcional se colar link)"
-                />
-                <button
-                  type="button"
-                  className="miniBtn active"
-                  onClick={() => saveMusic(false)}
-                  disabled={busy || !musicTitleInput.trim()}
-                >
-                  Atualizar
-                </button>
-              </div>
+              {spotifyBanner === "error" && (
+                <div className="error">
+                  Não foi possível concluir o login do Spotify. Tente novamente.
+                </div>
+              )}
+
+              {spotifyConnected ? (
+                <>
+                  <div className="musicPill">
+                    {currentMusic ? (
+                      <span>
+                        ♫ {currentMusic.title}
+                        {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
+                      </span>
+                    ) : (
+                      <span>Nada tocando no Spotify no momento.</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={disconnectSpotify}
+                    disabled={busy}
+                  >
+                    Desconectar Spotify
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn spotifyBtn"
+                    onClick={connectSpotify}
+                    disabled={busy}
+                  >
+                    Conectar Spotify (automático)
+                  </button>
+                  {!spotifyEnabled && (
+                    <div className="note" style={{ textAlign: "left" }}>
+                      Para ativar o login automático, adicione <code>SPOTIFY_CLIENT_ID</code> e{" "}
+                      <code>SPOTIFY_CLIENT_SECRET</code> no Netlify.
+                    </div>
+                  )}
+                  {currentMusic && (
+                    <div className="musicPill">
+                      <span>
+                        ♫ {currentMusic.title}
+                        {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
+                      </span>
+                    </div>
+                  )}
+                  <div className="field">
+                    <input
+                      value={musicTitleInput}
+                      maxLength={300}
+                      onChange={(e) => setMusicTitleInput(e.target.value)}
+                      placeholder="Ou digite o nome / cole link do Spotify / YouTube"
+                    />
+                  </div>
+                  <div className="inlineInput">
+                    <input
+                      value={musicArtistInput}
+                      maxLength={100}
+                      onChange={(e) => setMusicArtistInput(e.target.value)}
+                      placeholder="Artista (opcional se colar link)"
+                    />
+                    <button
+                      type="button"
+                      className="miniBtn active"
+                      onClick={() => saveMusic(false)}
+                      disabled={busy || !musicTitleInput.trim()}
+                    >
+                      Atualizar
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
 
             {!running ? (
