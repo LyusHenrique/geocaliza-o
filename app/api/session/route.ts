@@ -7,6 +7,8 @@ import {
   normalizeRecoveryCode,
   query,
   recordLocationUpdate,
+  updateSessionMusic,
+  type MusicInfo,
 } from "@/lib/server";
 
 export const runtime = "nodejs";
@@ -53,6 +55,23 @@ function buildUrls(appUrl: string, sessionId: string, ownerToken: string, viewer
   return {
     viewerUrl: viewerToken ? `${appUrl}/acompanhar?t=${encodeURIComponent(viewerToken)}` : undefined,
     webhookUrl: `${appUrl}/api/webhook?s=${encodeURIComponent(sessionId)}&k=${encodeURIComponent(ownerToken)}`,
+  };
+}
+
+function mapMusicRow(row: {
+  music_title: string | null;
+  music_artist: string | null;
+  music_url: string | null;
+  music_cover: string | null;
+  music_updated_at: string | null;
+}): MusicInfo | null {
+  if (!row.music_title) return null;
+  return {
+    title: row.music_title,
+    artist: row.music_artist,
+    url: row.music_url,
+    cover: row.music_cover,
+    updatedAt: row.music_updated_at,
   };
 }
 
@@ -112,9 +131,15 @@ export async function POST(req: NextRequest) {
         last_seen_at: string | null;
         latitude: number | null;
         longitude: number | null;
+        music_title: string | null;
+        music_artist: string | null;
+        music_url: string | null;
+        music_cover: string | null;
+        music_updated_at: string | null;
         point_count: string;
       }>(
         `SELECT s.id, s.label, s.expires_at, s.last_seen_at, s.latitude, s.longitude,
+                s.music_title, s.music_artist, s.music_url, s.music_cover, s.music_updated_at,
                 (SELECT count(*) FROM public.location_points p WHERE p.session_id = s.id) AS point_count
            FROM public.location_sessions s
           WHERE s.id = $1::uuid
@@ -135,6 +160,7 @@ export async function POST(req: NextRequest) {
         lastSeenAt: row.last_seen_at,
         latitude: row.latitude,
         longitude: row.longitude,
+        music: mapMusicRow(row),
         pointCount: Number(row.point_count || 0),
         webhookUrl: urls.webhookUrl,
       });
@@ -227,6 +253,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, label: row.label, expiresAt: row.expires_at });
     }
 
+    if (action === "music") {
+      const { sessionId, ownerToken, title, artist, url, cover, clear } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.", 400);
+      }
+      const result = await updateSessionMusic(sessionId, ownerToken, {
+        title,
+        artist,
+        url,
+        cover,
+        clear: clear === true,
+      });
+      if (!result) return fail("Sessão inválida, encerrada ou expirada.", 403);
+      return NextResponse.json(result);
+    }
+
     if (action === "update") {
       const { sessionId, ownerToken, latitude, longitude, accuracy, speed, heading, battery, charging } = body;
       if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
@@ -277,6 +319,11 @@ export async function POST(req: NextRequest) {
                 heading = NULL,
                 battery = NULL,
                 charging = NULL,
+                music_title = NULL,
+                music_artist = NULL,
+                music_url = NULL,
+                music_cover = NULL,
+                music_updated_at = NULL,
                 updated_at = now()
           WHERE id = $1::uuid
             AND owner_hash = $2
@@ -311,13 +358,19 @@ export async function GET(req: NextRequest) {
       heading: number | null;
       battery: number | null;
       charging: boolean | null;
+      music_title: string | null;
+      music_artist: string | null;
+      music_url: string | null;
+      music_cover: string | null;
+      music_updated_at: string | null;
       updated_at: string;
       last_seen_at: string | null;
       active: boolean;
       expires_at: string | null;
     }>(
       `SELECT id, label, latitude, longitude, accuracy, speed, heading,
-              battery, charging, updated_at, last_seen_at, active, expires_at
+              battery, charging, music_title, music_artist, music_url, music_cover, music_updated_at,
+              updated_at, last_seen_at, active, expires_at
          FROM public.location_sessions
         WHERE viewer_hash = $1
         LIMIT 1`,
@@ -333,12 +386,15 @@ export async function GET(req: NextRequest) {
       return fail("Este compartilhamento foi encerrado ou expirou.", 404);
     }
 
+    const music = mapMusicRow(row);
+
     if (row.latitude == null || row.longitude == null) {
       return NextResponse.json({
         waiting: true,
         active: true,
         label: row.label,
         expires_at: row.expires_at,
+        music,
         trail: [],
       });
     }
@@ -371,6 +427,7 @@ export async function GET(req: NextRequest) {
       heading: row.heading,
       battery: row.battery,
       charging: row.charging,
+      music,
       updated_at: row.updated_at,
       last_seen_at: row.last_seen_at || row.updated_at,
       expires_at: row.expires_at,

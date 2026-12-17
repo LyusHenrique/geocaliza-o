@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+type MusicInfo = {
+  title: string;
+  artist: string | null;
+  url: string | null;
+  cover: string | null;
+  updatedAt: string | null;
+};
+
 type Session = {
   sessionId: string;
   ownerToken: string;
@@ -69,6 +77,9 @@ export default function Home() {
   const [copied, setCopied] = useState<"" | "link" | "recovery" | "webhook">("");
   const [durationHours, setDurationHours] = useState<number | null>(null);
   const [labelInput, setLabelInput] = useState("Acompanhando meu caminho ❤️");
+  const [musicTitleInput, setMusicTitleInput] = useState("");
+  const [musicArtistInput, setMusicArtistInput] = useState("");
+  const [currentMusic, setCurrentMusic] = useState<MusicInfo | null>(null);
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [recoverInput, setRecoverInput] = useState("");
   const [wakeEnabled, setWakeEnabled] = useState(true);
@@ -212,7 +223,6 @@ export default function Home() {
           stopWatch(true);
           return;
         }
-        // Transient network/server error: buffer position and retry automatically
         pendingQueueRef.current = pos;
         setPendingRetry(true);
         setMessage("Sem conexão no momento. Reenviando automaticamente assim que voltar...");
@@ -297,7 +307,6 @@ export default function Home() {
     }, 5000);
   }, [pushPosition, requestWakeLock, stopWatch]);
 
-  // Initial load: restore and validate local session, plus auto-resume if enabled
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -329,6 +338,9 @@ export default function Home() {
             setSession(updated);
             sessionRef.current = updated;
             setLabelInput(st.label);
+            setCurrentMusic(st.music || null);
+            if (st.music?.title) setMusicTitleInput(st.music.title);
+            if (st.music?.artist) setMusicArtistInput(st.music.artist);
             if (st.lastSeenAt) setLastSentAt(st.lastSeenAt);
             localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
             if (localStorage.getItem(AUTOSHARE_KEY) === "1") {
@@ -412,6 +424,7 @@ export default function Home() {
       };
       setSession(next);
       sessionRef.current = next;
+      setCurrentMusic(null);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setMessage("Link criado! Salve seu código de recuperação e ative a localização.");
     } catch (e) {
@@ -474,6 +487,36 @@ export default function Home() {
     }
   }
 
+  async function saveMusic(clear = false) {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api({
+        action: "music",
+        sessionId: session.sessionId,
+        ownerToken: session.ownerToken,
+        title: clear ? "" : musicTitleInput,
+        artist: clear ? "" : musicArtistInput,
+        clear,
+      });
+      setCurrentMusic(data.music || null);
+      if (clear) {
+        setMusicTitleInput("");
+        setMusicArtistInput("");
+        setMessage("Música removida do mapa.");
+      } else {
+        if (data.music?.title) setMusicTitleInput(data.music.title);
+        if (data.music?.artist) setMusicArtistInput(data.music.artist);
+        setMessage("Música atualizada no mapa! 🎵");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar música.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function rotateViewer() {
     if (!session) return;
     setBusy(true);
@@ -528,6 +571,9 @@ export default function Home() {
       localStorage.removeItem(STORAGE_KEY);
       setSession(null);
       sessionRef.current = null;
+      setCurrentMusic(null);
+      setMusicTitleInput("");
+      setMusicArtistInput("");
       setLastSentAt(null);
       setLastCoords(null);
       setMessage("Compartilhamento encerrado. O link não mostra mais sua localização.");
@@ -747,6 +793,54 @@ export default function Home() {
               </div>
             </div>
 
+            <div className="drawer stack">
+              <div className="statusRow">
+                <strong style={{ fontSize: 13, color: "#ffdbe7" }}>Ouvindo agora 🎵</strong>
+                {currentMusic && (
+                  <button
+                    type="button"
+                    className="miniBtn"
+                    onClick={() => saveMusic(true)}
+                    disabled={busy}
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+              {currentMusic && (
+                <div className="musicPill">
+                  <span>
+                    ♫ {currentMusic.title}
+                    {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
+                  </span>
+                </div>
+              )}
+              <div className="field">
+                <input
+                  value={musicTitleInput}
+                  maxLength={300}
+                  onChange={(e) => setMusicTitleInput(e.target.value)}
+                  placeholder="Nome da música ou link do Spotify / YouTube"
+                />
+              </div>
+              <div className="inlineInput">
+                <input
+                  value={musicArtistInput}
+                  maxLength={100}
+                  onChange={(e) => setMusicArtistInput(e.target.value)}
+                  placeholder="Artista (opcional se colar link)"
+                />
+                <button
+                  type="button"
+                  className="miniBtn active"
+                  onClick={() => saveMusic(false)}
+                  disabled={busy || !musicTitleInput.trim()}
+                >
+                  Atualizar
+                </button>
+              </div>
+            </div>
+
             {!running ? (
               <button className="btn primary" onClick={start}>
                 Ativar minha localização em tempo real
@@ -795,12 +889,17 @@ export default function Home() {
 
             {session.webhookUrl && (
               <details className="drawer">
-                <summary>Rastreamento 24/7 em segundo plano (OwnTracks / GPSLogger)</summary>
+                <summary>Automação 24/7: GPS + Música tocando (OwnTracks / MacroDroid)</summary>
                 <div className="stack" style={{ marginTop: 10 }}>
                   <p className="note" style={{ textAlign: "left" }}>
-                    Navegadores mobile pausam o GPS quando a tela bloqueia. Para manter 24/7 em
-                    segundo plano no Android ou iPhone, cole esta URL no app{" "}
-                    <strong>OwnTracks</strong> (modo HTTP) ou <strong>GPSLogger</strong>:
+                    <strong>Localização em segundo plano:</strong> cole esta URL no{" "}
+                    <strong>OwnTracks</strong> (modo HTTP) ou <strong>GPSLogger</strong>.
+                  </p>
+                  <p className="note" style={{ textAlign: "left" }}>
+                    <strong>Música automática do celular:</strong> no Android (MacroDroid / Tasker),
+                    ao detectar notificação do Spotify ou YouTube Music, envie um GET para a mesma
+                    URL acrescentando <code>&amp;music=NOME&amp;artist=ARTISTA</code> (sem precisar
+                    de GPS).
                   </p>
                   <div className="linkbox">{session.webhookUrl}</div>
                   <button

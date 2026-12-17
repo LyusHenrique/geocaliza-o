@@ -9,6 +9,14 @@ declare global {
 
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+export type MusicInfo = {
+  title: string;
+  artist: string | null;
+  url: string | null;
+  cover: string | null;
+  updatedAt: string | null;
+};
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -68,6 +76,188 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   return getPool().query<T>(text, params);
 }
 
+export function sanitizeHttpUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeText(v: unknown, maxLen: number): string | null {
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim().slice(0, maxLen);
+  return trimmed || null;
+}
+
+export async function resolveMusicInput(input: {
+  title?: unknown;
+  artist?: unknown;
+  url?: unknown;
+  cover?: unknown;
+}): Promise<{
+  title: string | null;
+  artist: string | null;
+  url: string | null;
+  cover: string | null;
+}> {
+  let title = sanitizeText(input.title, 140);
+  let artist = sanitizeText(input.artist, 100);
+  let url = sanitizeHttpUrl(input.url);
+  let cover = sanitizeHttpUrl(input.cover);
+
+  if (!url && title && /^https?:\/\//i.test(title)) {
+    const maybeUrl = sanitizeHttpUrl(title);
+    if (maybeUrl) {
+      url = maybeUrl;
+      title = null;
+    }
+  }
+
+  if (url && (!title || !cover)) {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      let oembedEndpoint: string | null = null;
+      if (host === "open.spotify.com" || host.endsWith(".spotify.com")) {
+        oembedEndpoint = `https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`;
+      } else if (
+        host === "youtube.com" ||
+        host.endsWith(".youtube.com") ||
+        host === "youtu.be"
+      ) {
+        oembedEndpoint = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`;
+      }
+
+      if (oembedEndpoint) {
+        const res = await fetch(oembedEndpoint, {
+          signal: AbortSignal.timeout(3000),
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            title?: string;
+            author_name?: string;
+            thumbnail_url?: string;
+          };
+          if (!title && typeof data.title === "string") {
+            title = sanitizeText(data.title, 140);
+          }
+          if (!artist && typeof data.author_name === "string") {
+            artist = sanitizeText(data.author_name, 100);
+          }
+          if (!cover && typeof data.thumbnail_url === "string") {
+            cover = sanitizeHttpUrl(data.thumbnail_url);
+          }
+        }
+      }
+    } catch {
+      // Fail silently on oEmbed timeout/error
+    }
+  }
+
+  if (!title && url) {
+    title = "Música compartilhada";
+  }
+
+  return { title, artist, url, cover };
+}
+
+export async function updateSessionMusic(
+  sessionId: string,
+  ownerToken: string,
+  musicInput: {
+    title?: unknown;
+    artist?: unknown;
+    url?: unknown;
+    cover?: unknown;
+    clear?: boolean;
+  }
+): Promise<{ ok: true; music: MusicInfo | null } | null> {
+  const ownerHash = hashToken(ownerToken);
+
+  if (musicInput.clear) {
+    const res = await query<{ id: string }>(
+      `UPDATE public.location_sessions
+          SET music_title = NULL,
+              music_artist = NULL,
+              music_url = NULL,
+              music_cover = NULL,
+              music_updated_at = NULL,
+              updated_at = now()
+        WHERE id = $1::uuid
+          AND owner_hash = $2
+          AND active = true
+          AND (expires_at IS NULL OR expires_at > now())
+        RETURNING id`,
+      [sessionId, ownerHash]
+    );
+    if (!res.rows.length) return null;
+    return { ok: true, music: null };
+  }
+
+  const resolved = await resolveMusicInput(musicInput);
+  if (!resolved.title && !resolved.url) {
+    const res = await query<{ id: string }>(
+      `UPDATE public.location_sessions
+          SET music_title = NULL,
+              music_artist = NULL,
+              music_url = NULL,
+              music_cover = NULL,
+              music_updated_at = NULL,
+              updated_at = now()
+        WHERE id = $1::uuid
+          AND owner_hash = $2
+          AND active = true
+          AND (expires_at IS NULL OR expires_at > now())
+        RETURNING id`,
+      [sessionId, ownerHash]
+    );
+    if (!res.rows.length) return null;
+    return { ok: true, music: null };
+  }
+
+  const res = await query<{
+    music_title: string;
+    music_artist: string | null;
+    music_url: string | null;
+    music_cover: string | null;
+    music_updated_at: string;
+  }>(
+    `UPDATE public.location_sessions
+        SET music_title = $3,
+            music_artist = $4,
+            music_url = $5,
+            music_cover = $6,
+            music_updated_at = now(),
+            updated_at = now()
+      WHERE id = $1::uuid
+        AND owner_hash = $2
+        AND active = true
+        AND (expires_at IS NULL OR expires_at > now())
+      RETURNING music_title, music_artist, music_url, music_cover, music_updated_at`,
+    [sessionId, ownerHash, resolved.title, resolved.artist, resolved.url, resolved.cover]
+  );
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    ok: true,
+    music: {
+      title: row.music_title,
+      artist: row.music_artist,
+      url: row.music_url,
+      cover: row.music_cover,
+      updatedAt: row.music_updated_at,
+    },
+  };
+}
+
 export function haversineMeters(
   lat1: number,
   lon1: number,
@@ -94,6 +284,10 @@ export type LocationUpdateInput = {
   heading?: number | null;
   battery?: number | null;
   charging?: boolean | null;
+  musicTitle?: string | null;
+  musicArtist?: string | null;
+  musicUrl?: string | null;
+  musicCover?: string | null;
 };
 
 function sanitizeNumber(v: unknown, min?: number, max?: number): number | null {
@@ -127,6 +321,12 @@ export async function recordLocationUpdate(
   const battery = batteryRaw !== null ? Math.round(batteryRaw) : null;
   const charging = typeof input.charging === "boolean" ? input.charging : null;
 
+  const musicTitle = sanitizeText(input.musicTitle, 140);
+  const musicArtist = sanitizeText(input.musicArtist, 100);
+  const musicUrl = sanitizeHttpUrl(input.musicUrl);
+  const musicCover = sanitizeHttpUrl(input.musicCover);
+  const hasMusic = Boolean(musicTitle);
+
   const ownerHash = hashToken(ownerToken);
 
   const updated = await query<{ id: string; last_seen_at: string }>(
@@ -138,6 +338,11 @@ export async function recordLocationUpdate(
            heading = $7,
            battery = COALESCE($8, battery),
            charging = COALESCE($9, charging),
+           music_title = CASE WHEN $10::boolean THEN $11 ELSE music_title END,
+           music_artist = CASE WHEN $10::boolean THEN $12 ELSE music_artist END,
+           music_url = CASE WHEN $10::boolean THEN $13 ELSE music_url END,
+           music_cover = CASE WHEN $10::boolean THEN $14 ELSE music_cover END,
+           music_updated_at = CASE WHEN $10::boolean THEN now() ELSE music_updated_at END,
            updated_at = now(),
            last_seen_at = now()
      WHERE id = $1::uuid
@@ -145,7 +350,22 @@ export async function recordLocationUpdate(
        AND active = true
        AND (expires_at IS NULL OR expires_at > now())
      RETURNING id, last_seen_at`,
-    [sessionId, ownerHash, latitude, longitude, accuracy, speed, heading, battery, charging]
+    [
+      sessionId,
+      ownerHash,
+      latitude,
+      longitude,
+      accuracy,
+      speed,
+      heading,
+      battery,
+      charging,
+      hasMusic,
+      musicTitle,
+      musicArtist,
+      musicUrl,
+      musicCover,
+    ]
   );
 
   if (!updated.rows.length) return null;

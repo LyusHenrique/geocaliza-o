@@ -8,6 +8,14 @@ const LocationMap = dynamic(() => import("./LocationMap"), {
   loading: () => <div className="mapLoading">Carregando o mapa…</div>,
 });
 
+type MusicInfo = {
+  title: string;
+  artist: string | null;
+  url: string | null;
+  cover: string | null;
+  updatedAt: string | null;
+};
+
 type Loc = {
   latitude: number | null;
   longitude: number | null;
@@ -17,6 +25,7 @@ type Loc = {
   battery: number | null;
   charging: boolean | null;
   label?: string;
+  music?: MusicInfo | null;
   updated_at?: string;
   last_seen_at?: string;
   expires_at?: string | null;
@@ -156,6 +165,39 @@ export default function Follow() {
             </button>
           )}
         </div>
+
+        {loc?.music?.title && (
+          <div className="musicCard">
+            <div className="musicThumb">
+              {loc.music.cover ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={loc.music.cover} alt={loc.music.title} />
+              ) : (
+                <div className="eqBars" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
+            </div>
+            <div className="musicMeta">
+              <small>Ouvindo agora</small>
+              <strong>{loc.music.title}</strong>
+              {loc.music.artist && <span>{loc.music.artist}</span>}
+            </div>
+            {loc.music.url && (
+              <a
+                className="miniBtn active"
+                href={loc.music.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ textDecoration: "none" }}
+              >
+                Ouvir ↗
+              </a>
+            )}
+          </div>
+        )}
 
         {error ? (
           <div className="error">{error}</div>
