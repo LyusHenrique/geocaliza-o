@@ -73,6 +73,7 @@ function mapMusicRow(row: {
     url: row.music_url,
     cover: row.music_cover,
     updatedAt: row.music_updated_at,
+    isPlaying: true,
   };
 }
 
@@ -154,7 +155,7 @@ export async function POST(req: NextRequest) {
       if (!row) return fail("Sessão encerrada ou expirada.", 404);
 
       const music = row.spotify_refresh_token
-        ? await syncSpotifyForSession(row)
+        ? await syncSpotifyForSession(row, Boolean(body.forceSync))
         : mapMusicRow(row);
 
       const urls = buildUrls(appUrl, row.id, ownerToken);

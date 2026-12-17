@@ -15,6 +15,7 @@ export type MusicInfo = {
   url: string | null;
   cover: string | null;
   updatedAt: string | null;
+  isPlaying?: boolean;
 };
 
 export function hashToken(token: string): string {

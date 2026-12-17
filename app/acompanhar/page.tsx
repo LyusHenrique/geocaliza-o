@@ -14,6 +14,7 @@ type MusicInfo = {
   url: string | null;
   cover: string | null;
   updatedAt: string | null;
+  isPlaying?: boolean;
 };
 
 type Loc = {
@@ -173,7 +174,7 @@ export default function Follow() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={loc.music.cover} alt={loc.music.title} />
               ) : (
-                <div className="eqBars" aria-hidden="true">
+                <div className={`eqBars ${loc.music.isPlaying === false ? "paused" : ""}`} aria-hidden="true">
                   <span />
                   <span />
                   <span />
@@ -182,12 +183,12 @@ export default function Follow() {
             </div>
             <div className="musicMeta">
               <small className="musicEyebrow">
-                <span className="eqInline" aria-hidden="true">
+                <span className={`eqInline ${loc.music.isPlaying === false ? "paused" : ""}`} aria-hidden="true">
                   <span />
                   <span />
                   <span />
                 </span>
-                Ouvindo agora
+                {loc.music.isPlaying === false ? "Pausado no Spotify" : "Ouvindo agora"}
               </small>
               <strong>{loc.music.title}</strong>
               {loc.music.artist && <span>{loc.music.artist}</span>}

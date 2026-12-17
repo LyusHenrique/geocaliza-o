@@ -8,6 +8,7 @@ type MusicInfo = {
   url: string | null;
   cover: string | null;
   updatedAt: string | null;
+  isPlaying?: boolean;
 };
 
 type Session = {
@@ -416,6 +417,43 @@ export default function Home() {
       stopWatch(false);
     };
   }, [api, pushPosition, requestWakeLock, start, stopWatch]);
+
+  const refreshSpotifyStatus = useCallback(
+    async (force = false) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      try {
+        const st = await api({
+          action: "status",
+          sessionId: current.sessionId,
+          ownerToken: current.ownerToken,
+          forceSync: force,
+        });
+        setCurrentMusic(st.music || null);
+        setSpotifyConnected(Boolean(st.spotifyConnected));
+      } catch {}
+    },
+    [api]
+  );
+
+  useEffect(() => {
+    if (!spotifyConnected) return;
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        refreshSpotifyStatus(true);
+      }
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshSpotifyStatus(false);
+      }
+    }, 10000);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [spotifyConnected, refreshSpotifyStatus]);
 
   async function create() {
     setBusy(true);
@@ -890,15 +928,44 @@ export default function Home() {
 
               {spotifyConnected ? (
                 <>
-                  <div className="musicPill">
-                    {currentMusic ? (
-                      <span>
-                        ♫ {currentMusic.title}
-                        {currentMusic.artist ? ` — ${currentMusic.artist}` : ""}
-                      </span>
-                    ) : (
-                      <span>Nada tocando no Spotify no momento.</span>
+                  <div className="musicCard" style={{ padding: "9px 11px" }}>
+                    {currentMusic?.cover && (
+                      <div className="musicThumb" style={{ width: 40, height: 40 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={currentMusic.cover} alt={currentMusic.title} />
+                      </div>
                     )}
+                    <div className="musicMeta">
+                      <small className="musicEyebrow">
+                        <span
+                          className={`eqInline ${currentMusic?.isPlaying === false ? "paused" : ""}`}
+                          aria-hidden="true"
+                        >
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                        {currentMusic
+                          ? currentMusic.isPlaying === false
+                            ? "Pausado no Spotify"
+                            : "Tocando agora"
+                          : "Spotify aguardando"}
+                      </small>
+                      <strong>
+                        {currentMusic
+                          ? currentMusic.title
+                          : "Abra o Spotify e dê play em uma música"}
+                      </strong>
+                      {currentMusic?.artist && <span>{currentMusic.artist}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className="miniBtn"
+                      onClick={() => refreshSpotifyStatus(true)}
+                      disabled={busy}
+                    >
+                      Atualizar ↻
+                    </button>
                   </div>
                   <button
                     type="button"

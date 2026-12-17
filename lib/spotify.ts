@@ -165,6 +165,7 @@ function cachedMusicFromRow(row: SpotifySessionRow): MusicInfo | null {
     url: row.music_url,
     cover: row.music_cover,
     updatedAt: row.music_updated_at,
+    isPlaying: row.spotify_refresh_token ? Boolean(row.spotify_playing) : true,
   };
 }
 
@@ -188,16 +189,17 @@ async function clearSpotifyTokens(sessionId: string) {
 }
 
 export async function syncSpotifyForSession(
-  row: SpotifySessionRow
+  row: SpotifySessionRow,
+  force = false
 ): Promise<MusicInfo | null> {
   if (!isSpotifyConfigured() || !row.spotify_refresh_token) {
     return cachedMusicFromRow(row);
   }
 
-  if (row.spotify_last_sync_at) {
+  if (!force && row.spotify_last_sync_at) {
     const elapsed = Date.now() - new Date(row.spotify_last_sync_at).getTime();
-    if (elapsed < 8000) {
-      return row.spotify_playing ? cachedMusicFromRow(row) : null;
+    if (elapsed < 5000) {
+      return cachedMusicFromRow(row);
     }
   }
 
@@ -247,7 +249,7 @@ export async function syncSpotifyForSession(
           `UPDATE public.location_sessions SET spotify_last_sync_at = now() WHERE id = $1::uuid`,
           [row.id]
         );
-        return row.spotify_playing ? cachedMusicFromRow(row) : null;
+        return cachedMusicFromRow(row);
       }
 
       accessToken = tokenData.access_token;
@@ -298,7 +300,7 @@ export async function syncSpotifyForSession(
         `UPDATE public.location_sessions SET spotify_last_sync_at = now() WHERE id = $1::uuid`,
         [row.id]
       );
-      return row.spotify_playing ? cachedMusicFromRow(row) : null;
+      return cachedMusicFromRow(row);
     }
 
     const payload = (await playerRes.json()) as {
@@ -313,7 +315,7 @@ export async function syncSpotifyForSession(
       } | null;
     };
 
-    if (!payload.is_playing || !payload.item?.name) {
+    if (!payload.item?.name) {
       await query(
         `UPDATE public.location_sessions
             SET spotify_playing = false,
@@ -329,6 +331,7 @@ export async function syncSpotifyForSession(
       return null;
     }
 
+    const isPlaying = Boolean(payload.is_playing);
     const item = payload.item;
     const title = item.name!.trim().slice(0, 140);
     const artistRaw = Array.isArray(item.artists)
@@ -353,11 +356,11 @@ export async function syncSpotifyForSession(
               music_url = $4,
               music_cover = $5,
               music_updated_at = now(),
-              spotify_playing = true,
+              spotify_playing = $6,
               spotify_last_sync_at = now()
         WHERE id = $1::uuid
         RETURNING music_updated_at`,
-      [row.id, title, artist, url, cover]
+      [row.id, title, artist, url, cover, isPlaying]
     );
 
     return {
@@ -366,6 +369,7 @@ export async function syncSpotifyForSession(
       url,
       cover,
       updatedAt: updated.rows[0]?.music_updated_at || new Date().toISOString(),
+      isPlaying,
     };
   } catch {
     try {
@@ -374,6 +378,6 @@ export async function syncSpotifyForSession(
         [row.id]
       );
     } catch {}
-    return row.spotify_playing ? cachedMusicFromRow(row) : null;
+    return cachedMusicFromRow(row);
   }
 }
