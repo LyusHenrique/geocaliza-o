@@ -18,27 +18,38 @@ type MapStyleKey = "clean" | "dark" | "satellite";
 
 const TILE_LAYERS: Record<
   MapStyleKey,
-  { label: string; url: string; attribution: string; detectRetina: boolean }
+  {
+    label: string;
+    url: string;
+    attribution: string;
+    className: string;
+    maxNativeZoom: number;
+    maxZoom: number;
+  }
 > = {
   clean: {
     label: "Clean",
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    detectRetina: true,
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri",
+    className: "cleanTiles",
+    maxNativeZoom: 18,
+    maxZoom: 19,
   },
   dark: {
     label: "Escuro",
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    detectRetina: true,
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri",
+    className: "darkTiles",
+    maxNativeZoom: 18,
+    maxZoom: 19,
   },
   satellite: {
     label: "Satélite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri",
-    detectRetina: false,
+    className: "",
+    maxNativeZoom: 18,
+    maxZoom: 19,
   },
 };
 
@@ -119,6 +130,7 @@ export default function LocationMap({
       <MapContainer
         center={[latitude, longitude]}
         zoom={16}
+        maxZoom={19}
         zoomControl={false}
         scrollWheelZoom
         className="realMap"
@@ -127,8 +139,18 @@ export default function LocationMap({
           key={mapStyle}
           attribution={layer.attribution}
           url={layer.url}
-          detectRetina={layer.detectRetina}
+          className={layer.className}
+          maxNativeZoom={layer.maxNativeZoom}
+          maxZoom={layer.maxZoom}
         />
+        {mapStyle === "satellite" && (
+          <TileLayer
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+            maxNativeZoom={18}
+            maxZoom={19}
+            opacity={0.85}
+          />
+        )}
         <ZoomControl position="bottomright" />
         {trail.length > 1 && (
           <Polyline
