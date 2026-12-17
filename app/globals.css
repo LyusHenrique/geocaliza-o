@@ -1,0 +1,28 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
+:root{color-scheme:dark;--bg:#100a10;--panel:#1b111b;--muted:#b6a1ae;--line:#3b2636;--pink:#ff7299;--text:#fff3f7}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans-serif}
+body{background:radial-gradient(ellipse at 50% -18%,#492238 0%,#21121f 34%,#100a10 72%);min-height:100vh}
+button,input{font:inherit}.shell{width:min(100% - 32px,760px);margin:0 auto;padding:34px 0 56px}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:42px}.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.5px}.brandIcon{width:38px;height:38px;border-radius:14px;background:linear-gradient(145deg,#54243d,#2a1728);display:grid;place-items:center;color:#ff91b0;font-size:19px;box-shadow:0 6px 22px #ff5d9025}
+.pill{border:1px solid var(--line);border-radius:999px;padding:7px 11px;color:var(--muted);font-size:12px}
+.hero{text-align:center;margin:0 auto 28px;max-width:570px}.eyebrow{color:#ff9ab7;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase}.hero h1{font-size:clamp(32px,7vw,48px);letter-spacing:-2px;margin:12px 0 10px}.hero p{color:var(--muted);line-height:1.65;margin:0}
+.panel{background:linear-gradient(145deg,#281925,#19121c);border:1px solid #503044;border-radius:26px;padding:24px;box-shadow:0 22px 70px #0007,0 0 45px #e84e9110}
+.stack{display:grid;gap:14px}.btn{width:100%;border:0;border-radius:15px;padding:16px 18px;font-weight:800;cursor:pointer;transition:.18s}.btn:disabled{opacity:.45;cursor:not-allowed}.primary{background:linear-gradient(100deg,#ff7399,#d94f83);color:white;box-shadow:0 10px 30px #ff557d38}.secondary{background:#30202d;color:#fff0f5;border:1px solid #573449}.danger{background:#3a1b2b;color:#ff9bb8;border:1px solid #75405a}
+.note{font-size:12px;color:var(--muted);line-height:1.6;text-align:center}.status{display:flex;align-items:center;gap:9px;color:#aeb3c0;font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:#737989}.dot.live{background:#4ade80;box-shadow:0 0 0 5px #4ade8018}
+.field{display:grid;gap:8px}.field label{font-size:13px;color:#c4c8d2}.field input{background:#130d15;border:1px solid #503044;border-radius:12px;padding:13px;color:white;outline:none}.field input:focus{border-color:#ff6488}
+.linkbox{background:#160e17;border:1px dashed #80506a;border-radius:13px;padding:13px;overflow-wrap:anywhere;color:#ffe1eb;font-size:13px;line-height:1.5}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mapWrap{height:390px;border-radius:18px;overflow:hidden;background:#1a1d26;border:1px solid var(--line)}.mapWrap iframe{width:100%;height:100%;border:0}.infoGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.info{background:#170f18;border:1px solid #432a3b;border-radius:14px;padding:13px}.info small{color:var(--muted);display:block;margin-bottom:6px}.info strong{font-size:14px}.footer{text-align:center;color:#666d7c;font-size:11px;margin-top:25px;line-height:1.7}
+.hidden{display:none!important}.error{color:#ff9ab0;font-size:13px}.success{color:#8ce6ac;font-size:13px}
+@media(max-width:520px){.shell{padding-top:22px}.top{margin-bottom:32px}.panel{padding:18px}.mapWrap{height:340px}.actions{grid-template-columns:1fr}.hero h1{letter-spacing:-1.3px}}
+
+/* Mapa real OpenStreetMap + marcador de coração pulsante */
+.mapWrap{position:relative}
+.realMap{width:100%;height:100%;background:#24202a;z-index:1}
+.mapLoading{height:100%;display:grid;place-items:center;color:#f4c4d4;background:#211722}
+.heart-marker-wrap{background:transparent;border:0}
+.heart-marker{width:42px;height:42px;display:grid;place-items:center;position:relative}
+.heart-marker:before{content:"";position:absolute;inset:2px;border-radius:50%;background:#ff7299;opacity:.23;animation:heartPulse 1.7s ease-out infinite}
+.heart-marker span{position:relative;display:block;background:transparent;border:0;color:#ff6f9c;font-size:38px;line-height:1;text-shadow:0 2px 5px #210b18,0 0 18px #ff5d91;transform:translateY(-2px)}
+@keyframes heartPulse{0%{transform:scale(.65);opacity:.5}100%{transform:scale(1.8);opacity:0}}
+.leaflet-container{font-family:'DM Sans',system-ui,sans-serif}
+.leaflet-control-attribution{font-size:9px!important}
