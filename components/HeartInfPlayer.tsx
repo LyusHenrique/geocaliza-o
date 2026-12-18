@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const LOVEFOOL_FALLBACK_URL =
-  "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/9a/d1/36/9ad136e0-e328-2593-fc6c-8dbeb818f743/mzaf_2413478528681060781.plus.aac.p.m4a";
+const LOVE_ME_FALLBACK_URL =
+  "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/13/85/3e/13853e4d-07d2-34f8-05de-23d147ae3ffa/mzaf_3831690618780336979.plus.aac.p.m4a";
 
 const COLS = 90;
 const ROWS = 44;
@@ -26,73 +26,6 @@ type SparkParticle = {
   char: string;
   warm: boolean;
 };
-
-type CodeLine = {
-  num: number;
-  text: string;
-};
-
-const CODE_LINES: CodeLine[] = [
-  { num: 18, text: "X, Y = (C + 0.5) * 8 - 360, (R + 0.5) * 16 - 352" },
-  { num: 19, text: "RHO = np.hypot(X, Y)" },
-  { num: 20, text: "RND = np.random.default_rng(7).random((160, 4))" },
-  { num: 21, text: "" },
-  { num: 22, text: "def heart_curve(th, s=1.0):      # the classic heart, for Juliana" },
-  { num: 23, text: "    c = np.cos(th)" },
-  { num: 24, text: "    x = 16 * np.sin(th) ** 3" },
-  { num: 25, text: "    y = 13 * c - 5 * c(2 * th) - 2 * c(3 * th) - c(4 * th)" },
-  { num: 26, text: "    return x * K * s, HY - (y + 2.54) * K * s" },
-  { num: 27, text: "" },
-  { num: 28, text: "def inf_curve(t):              # lemniscate of Bernoulli" },
-  { num: 29, text: "    d = 1 + np.sin(t) ** 2" },
-  { num: 30, text: "    return A * np.cos(t) / d, IY + A * np.sin(t) * np.cos(t) / d" },
-  { num: 31, text: "" },
-  { num: 32, text: "TH = np.linspace(0, np.pi, 260)" },
-  { num: 33, text: "PH = np.linspace(0, 2 * np.pi, 540, endpoint=False)" },
-  { num: 47, text: "def prog(t):" },
-  { num: 48, text: "    return float(smooth((t - T0) / DRAW))" },
-  { num: 49, text: "" },
-  { num: 50, text: "def lap(t):" },
-  { num: 51, text: "    return 2 * np.pi * ((t - 3.4) / 3.6 + 0.9 * max(t - T_FIN, 0) ** 2)" },
-  { num: 65, text: "def inside(px, py):            # is this cell in the heart?" },
-  { num: 66, text: "    n = len(TH)" },
-  { num: 67, text: "    poly = np.stack([x_r, y_r], -1).astype(np.int32)" },
-  { num: 68, text: "    cv2.fillPoly(m, [poly + [360, 352]], 1)" },
-  { num: 71, text: "def fill_heart(t, d, ins, tip, top):" },
-  { num: 72, text: "    f = float(smooth((t - T_FILL) / 4.0))" },
-  { num: 73, text: "    level = tip - (tip - top + 24) * f" },
-  { num: 74, text: "    level = level + 7 * np.sin(X / 26 + t * 4) * (1 - f)" },
-  { num: 75, text: "    liquid = ins & (Y >= level)" },
-  { num: 76, text: "    spec = np.exp(-(((X + 105) / 50) ** 2 + ((Y - HY + 95) / 43) ** 2))" },
-  { num: 77, text: "    lum = 0.34 + 0.32 * x + 0.14 * spec" },
-  { num: 78, text: "    lum += 0.35 * np.exp(-((Y - level) / 9) ** 2) * (f < 1)" },
-  { num: 79, text: "    return lum * liquid, pal(SCARLET, 0.2 + 0.36 * x + 0.5 * spec)" },
-  { num: 83, text: "def ripples(it, db, ins):      # rings leave on every beat" },
-  { num: 84, text: "    x, ring, m = (t - T_BEAT) * BPM / 60, np.zeros_like(X), 35" },
-  { num: 85, text: "    for k in range(3):" },
-  { num: 86, text: "        age = (t - T_BEAT) * BPM / 60 - (np.floor(x) - k)" },
-  { num: 87, text: "        if x >= 0 and np.floor(x) >= k and 0 <= age < 1.9:" },
-  { num: 88, text: "            ring += 0.42 * (1 - age / 1.9) * np.exp(-(db - age * 115))" },
-  { num: 93, text: "def art(t):                    # Juliana · infinite pulse" },
-  { num: 94, text: "    p = prog(t)" },
-  { num: 95, text: "    kick = 0.05 * np.exp(-4 * (t - T_FIN)) * (t > T_FIN)" },
-  { num: 96, text: "    s = 1 + 0.05 * beat(t) + kick" },
-  { num: 97, text: "    hx, hy = heart_curve(TH, s)" },
-  { num: 98, text: "    hx, hy = np.r_[hx, -hx], np.r_[hy, hy]" },
-  { num: 99, text: "    cool = 1 - smooth((t - T0 - DRAW) / 0.8)" },
-  { num: 100, text: "    hot = np.exp(-((p - Q[dh]) * 9)) * cool" },
-  { num: 101, text: "    lum, rgb = fill_heart(t, dh, ins, hy.max(), hy.min())" },
-  { num: 102, text: "    rim = np.where(dh < 10, (0.78 + 0.22 * hot), 0)" },
-  { num: 103, text: "    ix, iy = inf_curve(PH)" },
-  { num: 104, text: "    glow = np.clip((lum * 0.4 + glow) * (1 - 0.12 * beat(t)), 0, 1)" },
-  { num: 137, text: "def stars(t, imp, lum, rgb, ch, hx, hy):" },
-  { num: 138, text: "    for j in range(4):" },
-  { num: 139, text: "        tb = T0 + DRAW * (k + RND[k, j]) / 38" },
-  { num: 140, text: "        if not 0 < t - tb < 1.1: continue" },
-  { num: 141, text: "        q = prog(tb)" },
-  { num: 142, text: "        sx, sy = inf_curve(np.pi / 2 + (2 * j + 5) * q)" },
-  { num: 143, text: "        emit(sx, sy, 'Juliana', warm=j < 2)" },
-];
 
 function clamp(v: number, lo: number, hi: number) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -164,81 +97,16 @@ function pointInHeartPoly(x: number, y: number, poly: [number, number][]): boole
   return inside;
 }
 
-function highlightCodeLine(text: string) {
-  if (!text) return <span>&nbsp;</span>;
-  const commentIdx = text.indexOf("#");
-  const codePart = commentIdx >= 0 ? text.slice(0, commentIdx) : text;
-  const commentPart = commentIdx >= 0 ? text.slice(commentIdx) : "";
-
-  const tokens = codePart.split(
-    /(\b(?:def|return|for|in|range|if|not|and|continue|else)\b|\b(?:np|cv2|heart_curve|inf_curve|prog|lap|inside|fill_heart|ripples|art|stars|emit|smooth|max|len)\b|\b\d+(?:\.\d+)?\b|'[^']*')/g
-  );
-
-  return (
-    <>
-      {tokens.map((tok, i) => {
-        if (!tok) return null;
-        if (/^(def|return|for|in|if|not|and|continue|else)$/.test(tok)) {
-          return (
-            <span key={i} className="tokKw">
-              {tok}
-            </span>
-          );
-        }
-        if (
-          /^(np|cv2|heart_curve|inf_curve|prog|lap|inside|fill_heart|ripples|art|stars|emit|smooth|max|len|range)$/.test(
-            tok
-          )
-        ) {
-          return (
-            <span key={i} className="tokFn">
-              {tok}
-            </span>
-          );
-        }
-        if (/^\d+(?:\.\d+)?$/.test(tok)) {
-          return (
-            <span key={i} className="tokNum">
-              {tok}
-            </span>
-          );
-        }
-        if (/^'[^']*'$/.test(tok)) {
-          return (
-            <span key={i} className="tokStr">
-              {tok}
-            </span>
-          );
-        }
-        return (
-          <span key={i} className="tokPlain">
-            {tok}
-          </span>
-        );
-      })}
-      {commentPart && <span className="tokCom">{commentPart}</span>}
-    </>
-  );
-}
-
 export default function HeartInfPlayer() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const codeBoxRef = useRef<HTMLDivElement | null>(null);
   const startMsRef = useRef<number | null>(null);
   const sparksRef = useRef<SparkParticle[]>([]);
   const lastFrameRef = useRef<number>(0);
 
   const [started, setStarted] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [audioUrl, setAudioUrl] = useState(LOVEFOOL_FALLBACK_URL);
-  const [hud, setHud] = useState({
-    elapsed: 0,
-    scene: "spark" as SceneName,
-    line1: "heart 0%  infinity 0%  sparks 0",
-    glyphs: 0,
-    activeLineNum: 22,
-  });
+  const [audioUrl, setAudioUrl] = useState(LOVE_ME_FALLBACK_URL);
 
   // Pre-build static lookup curves once
   const geometry = useMemo(() => {
@@ -267,12 +135,20 @@ export default function HeartInfPlayer() {
     return { heartRight, heartLeft, heartClosed, infSamples };
   }, []);
 
-  // Refresh official iTunes Lovefool preview URL silently on mount
+  // Refresh official iTunes Love Me (JMSN) preview URL silently on mount
   useEffect(() => {
-    fetch("https://itunes.apple.com/search?term=Lovefool+The+Cardigans&media=music&entity=song&limit=1")
+    fetch("https://itunes.apple.com/search?term=Love+Me+JMSN&media=music&entity=song&limit=5")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        const preview = d?.results?.[0]?.previewUrl;
+        const results = Array.isArray(d?.results) ? d.results : [];
+        const match =
+          results.find(
+            (r: { artistName?: string; trackName?: string; previewUrl?: string }) =>
+              typeof r?.previewUrl === "string" &&
+              /jmsn/i.test(r.artistName ?? "") &&
+              /love me/i.test(r.trackName ?? "")
+          ) ?? results[0];
+        const preview = match?.previewUrl;
         if (typeof preview === "string" && preview.startsWith("https://")) {
           setAudioUrl(preview);
         }
@@ -313,23 +189,11 @@ export default function HeartInfPlayer() {
     setMuted(audio.muted);
   }, []);
 
-  // Auto-scroll code window smoothly to active executing line
-  useEffect(() => {
-    const box = codeBoxRef.current;
-    if (!box) return;
-    const idx = CODE_LINES.findIndex((l) => l.num === hud.activeLineNum);
-    if (idx < 0) return;
-    const lineHeight = 19;
-    const targetTop = Math.max(0, idx * lineHeight - box.clientHeight * 0.42);
-    box.scrollTo({ top: targetTop, behavior: "smooth" });
-  }, [hud.activeLineNum]);
-
   // 60 FPS animation loop
   useEffect(() => {
     if (!started) return;
 
     let rafId = 0;
-    let lastHudSync = 0;
 
     const gridLum = new Float32Array(ROWS * COLS);
     const gridR = new Uint8Array(ROWS * COLS);
@@ -579,22 +443,25 @@ export default function HeartInfPlayer() {
           ctx.fillStyle = "#000000";
           ctx.fillRect(0, 0, rect.width, rect.height);
 
-          const cellW = rect.width / COLS;
-          const cellH = rect.height / ROWS;
+          const aspect = (COLS * 8) / (ROWS * 16);
+          const drawW = Math.min(rect.width, rect.height * aspect);
+          const drawH = drawW / aspect;
+          const offsetX = (rect.width - drawW) / 2;
+          const offsetY = (rect.height - drawH) / 2;
+          const cellW = drawW / COLS;
+          const cellH = drawH / ROWS;
           const fontSize = Math.max(6.5, Math.min(cellW * 1.48, cellH * 0.92));
           ctx.font = `700 ${fontSize.toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
 
-          let glyphCount = 0;
           for (let r = 0; r < ROWS; r++) {
-            const yPos = (r + 0.5) * cellH;
+            const yPos = offsetY + (r + 0.5) * cellH;
             for (let c = 0; c < COLS; c++) {
               const idx = r * COLS + c;
               const ch = gridChar[idx];
               if (ch === " ") continue;
-              glyphCount++;
-              const xPos = (c + 0.5) * cellW;
+              const xPos = offsetX + (c + 0.5) * cellW;
               const lum = gridLum[idx];
               const color = `rgb(${gridR[idx]},${gridG[idx]},${gridB[idx]})`;
               ctx.fillStyle = color;
@@ -612,14 +479,14 @@ export default function HeartInfPlayer() {
           const nameAlpha = smoothstep((t - 2.2) / 1.4);
           if (nameAlpha > 0.01) {
             const cx = rect.width / 2;
-            const cy = rect.height * 0.505;
+            const cy = offsetY + drawH * 0.505;
             const nameScale = 1 + 0.04 * beat;
 
             ctx.save();
             ctx.translate(cx, cy);
             ctx.scale(nameScale, nameScale);
 
-            const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.min(115, rect.width * 0.25));
+            const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.min(130, drawW * 0.25));
             halo.addColorStop(0, `rgba(0, 0, 0, ${0.88 * nameAlpha})`);
             halo.addColorStop(0.6, `rgba(0, 0, 0, ${0.55 * nameAlpha})`);
             halo.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -629,7 +496,7 @@ export default function HeartInfPlayer() {
             ctx.ellipse(0, 0, 118, 42, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            const titleSize = Math.max(20, Math.min(34, rect.width * 0.068));
+            const titleSize = Math.max(22, Math.min(42, drawW * 0.068));
             ctx.font = `700 ${titleSize.toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
@@ -638,39 +505,6 @@ export default function HeartInfPlayer() {
             ctx.fillStyle = `rgba(255, 246, 248, ${nameAlpha})`;
             ctx.fillText("Juliana", 0, 0);
             ctx.restore();
-          }
-
-          // Sync HUD ~15 times/sec to keep React smooth
-          if (now - lastHudSync > 65) {
-            lastHudSync = now;
-            const laps = t >= 3.4 ? Math.floor((t - 3.4) / 3.6) : 0;
-            let line1 = "";
-            let activeLineNum = 25;
-
-            if (scene === "spark") {
-              const pct = Math.min(100, Math.round(pDraw * 100));
-              line1 = `heart ${pct}%  infinity ${pct}%  sparks ${sparks.length}`;
-              activeLineNum = t < 2.0 ? 25 : 30;
-            } else if (scene === "fill") {
-              const pct = Math.min(100, Math.round(fillF * 100));
-              line1 = `fill ${pct}%  laps ${laps}  bpm 0`;
-              activeLineNum = fillF < 0.5 ? 74 : 78;
-            } else if (scene === "pulse") {
-              const rings = Math.min(3, Math.max(1, Math.floor(beatNum % 3) + 1));
-              line1 = `bpm ${BPM}  rings ${rings}  embers ${sparks.length}`;
-              activeLineNum = Math.floor(t) % 2 === 0 ? 88 : 97;
-            } else {
-              line1 = `bpm ${BPM}  laps ${laps}  sparks ${sparks.length}`;
-              activeLineNum = Math.floor(t) % 3 === 0 ? 102 : Math.floor(t) % 3 === 1 ? 138 : 143;
-            }
-
-            setHud({
-              elapsed: t,
-              scene,
-              line1,
-              glyphs: glyphCount,
-              activeLineNum,
-            });
           }
         }
       }
@@ -686,20 +520,14 @@ export default function HeartInfPlayer() {
     <div className="stageShell">
       <audio ref={audioRef} src={audioUrl} loop playsInline preload="auto" />
 
-      <div className="timerBadge">
-        <span className={`recDot ${started ? "active" : ""}`} />
-        <span>t {hud.elapsed.toFixed(2).padStart(5, "0")}s</span>
-      </div>
-
       <div className="canvasWrap">
         <canvas ref={canvasRef} className="asciiCanvas" />
 
         {!started && (
           <div className="launchOverlay">
             <div className="launchCard">
-              <div className="launchCmd">$ py heartinf.py --for Juliana</div>
               <h1 className="launchTitle">Juliana</h1>
-              <p className="launchSub">♪ Lovefool · The Cardigans</p>
+              <p className="launchSub">♪ Love Me · JMSN</p>
               <button type="button" className="launchBtn" onClick={startExperience}>
                 ▶ Iniciar com música
               </button>
@@ -708,47 +536,16 @@ export default function HeartInfPlayer() {
         )}
       </div>
 
-      <div className="hudPanel">
-        <div className="hudMuted">@heartinf · Juliana · 2026</div>
-        <div className="hudLine">{hud.line1}</div>
-        <div className="hudLine">
-          glyphs {hud.glyphs.toLocaleString("en-US")}  scene {hud.scene}
+      {started && (
+        <div className="controlsBar">
+          <button type="button" className="ctrlBtn" onClick={toggleMute}>
+            {muted ? "♪ off" : "♪ Love Me"}
+          </button>
+          <button type="button" className="ctrlBtn" onClick={startExperience} title="Reiniciar">
+            ↻
+          </button>
         </div>
-      </div>
-
-      <div className="termBar">
-        <div className="termLeft">
-          <span className="termPrompt">$</span> py heartinf.py
-        </div>
-        <div className="termRight">
-          <span className="termRunning">{started ? "running · 60 fps" : "ready"}</span>
-          {started && (
-            <>
-              <button type="button" className="termBtn" onClick={toggleMute}>
-                {muted ? "♪ off" : "♪ Lovefool"}
-              </button>
-              <button type="button" className="termBtn" onClick={startExperience} title="Reiniciar">
-                ↻
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div ref={codeBoxRef} className="codeWindow">
-        {CODE_LINES.map((line) => {
-          const isActive = started && line.num === hud.activeLineNum;
-          return (
-            <div
-              key={line.num}
-              className={`codeLine ${isActive ? "active" : ""}`}
-            >
-              <span className="lineNum">{line.num}</span>
-              <span className="lineCode">{highlightCodeLine(line.text)}</span>
-            </div>
-          );
-        })}
-      </div>
+      )}
     </div>
   );
 }

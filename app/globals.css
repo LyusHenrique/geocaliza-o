@@ -30,42 +30,11 @@ button {
 }
 
 .stageShell {
-  width: min(100%, 520px);
+  width: 100%;
   height: 100dvh;
-  margin: 0 auto;
   background: #000000;
-  display: grid;
-  grid-template-rows: 1fr auto auto minmax(170px, 34dvh);
   position: relative;
-  border-left: 1px solid rgba(255, 255, 255, 0.04);
-  border-right: 1px solid rgba(255, 255, 255, 0.04);
-}
-
-.timerBadge {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  z-index: 15;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #b85656;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.recDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #702828;
-}
-
-.recDot.active {
-  background: #e0282e;
-  box-shadow: 0 0 8px rgba(224, 40, 46, 0.8);
+  overflow: hidden;
 }
 
 .canvasWrap {
@@ -103,11 +72,6 @@ button {
   gap: 10px;
 }
 
-.launchCmd {
-  font-size: 11px;
-  color: #6b6b73;
-}
-
 .launchTitle {
   margin: 4px 0 0;
   font-size: 28px;
@@ -139,148 +103,27 @@ button {
   background: rgba(224, 40, 46, 0.3);
 }
 
-.hudPanel {
-  padding: 6px 14px 8px;
-  display: grid;
-  gap: 2px;
-  font-size: 11px;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-  background: #000000;
-}
-
-.hudMuted {
-  color: #52525b;
-}
-
-.hudLine {
-  color: #9ca3af;
-  white-space: pre;
-}
-
-.termBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 14px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: #050507;
-  font-size: 11px;
-}
-
-.termLeft {
-  color: #a1a1aa;
-  font-weight: 600;
-}
-
-.termPrompt {
-  color: #e0282e;
-  margin-right: 4px;
-}
-
-.termRight {
+.controlsBar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.termRunning {
-  color: #71717a;
-}
-
-.termBtn {
+.ctrlBtn {
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(7, 7, 9, 0.72);
   color: #e4e4e7;
-  border-radius: 5px;
-  padding: 2px 7px;
-  font-size: 10px;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11px;
   cursor: pointer;
+  backdrop-filter: blur(6px);
 }
 
-.termBtn:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.codeWindow {
-  background: #030304;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 8px 0 14px;
-  font-size: 10.5px;
-  line-height: 19px;
-  scrollbar-width: none;
-}
-
-.codeWindow::-webkit-scrollbar {
-  display: none;
-}
-
-.codeLine {
-  display: flex;
-  align-items: baseline;
-  padding: 0 12px 0 10px;
-  border-left: 2px solid transparent;
-  white-space: pre;
-}
-
-.codeLine.active {
-  background: rgba(190, 28, 34, 0.28);
-  border-left-color: #e0282e;
-}
-
-.lineNum {
-  width: 28px;
-  flex-shrink: 0;
-  color: #3f3f46;
-  text-align: right;
-  margin-right: 12px;
-  user-select: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.codeLine.active .lineNum {
-  color: #e06c75;
-}
-
-.lineCode {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tokKw {
-  color: #e06c75;
-}
-
-.tokFn {
-  color: #61afef;
-}
-
-.tokNum {
-  color: #d19a66;
-}
-
-.tokStr {
-  color: #98c379;
-}
-
-.tokCom {
-  color: #52525b;
-  font-style: italic;
-}
-
-.tokPlain {
-  color: #abb2bf;
-}
-
-@media (max-width: 520px) {
-  .stageShell {
-    border-left: 0;
-    border-right: 0;
-  }
-  .codeWindow {
-    font-size: 9.5px;
-  }
+.ctrlBtn:hover {
+  background: rgba(255, 255, 255, 0.12);
 }

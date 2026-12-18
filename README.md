@@ -1,6 +1,6 @@
-# Juliana ♥ ∞ (`heartinf.py` Web)
+# Juliana ♥ ∞
 
-Animação ASCII em tempo real (`heartinf.py`) dedicada a **Juliana**, com código sincronizado, telemetria em terminal e música **Lovefool** (*The Cardigans*).
+Animação ASCII em tela cheia dedicada a **Juliana** com a música **Love Me** (*JMSN*).
 
 ## Rodar localmente
 
