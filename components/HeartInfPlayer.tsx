@@ -27,6 +27,39 @@ type SparkParticle = {
   warm: boolean;
 };
 
+const COMPLIMENTS = [
+  "seu sorriso ilumina tudo",
+  "você é incrível",
+  "linda por dentro e por fora",
+  "meu lugar favorito é você",
+  "seu olhar tem paz",
+  "encantadora em cada detalhe",
+  "você faz tudo ficar melhor",
+  "seu jeito é único",
+  "pura luz",
+  "meu coração é seu",
+  "você é inesquecível",
+  "a mais linda do mundo",
+  "te admiro demais",
+  "você transforma meus dias",
+  "doce e intensa na medida certa",
+  "impossível não sorrir com você",
+];
+
+type FloatingCompliment = {
+  text: string;
+  xNorm: number;
+  yNorm: number;
+  vyNorm: number;
+  swayAmp: number;
+  swayFreq: number;
+  phase: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+  warm: boolean;
+};
+
 function clamp(v: number, lo: number, hi: number) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -102,6 +135,9 @@ export default function HeartInfPlayer() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const startMsRef = useRef<number | null>(null);
   const sparksRef = useRef<SparkParticle[]>([]);
+  const complimentsRef = useRef<FloatingCompliment[]>([]);
+  const nextComplimentAtRef = useRef<number>(2.6);
+  const complimentIdxRef = useRef<number>(0);
   const lastFrameRef = useRef<number>(0);
 
   const [started, setStarted] = useState(false);
@@ -158,6 +194,9 @@ export default function HeartInfPlayer() {
 
   const startExperience = useCallback(async () => {
     sparksRef.current = [];
+    complimentsRef.current = [];
+    nextComplimentAtRef.current = 2.6;
+    complimentIdxRef.current = 0;
     startMsRef.current = performance.now();
     lastFrameRef.current = performance.now();
     setStarted(true);
@@ -474,6 +513,119 @@ export default function HeartInfPlayer() {
               ctx.fillText(ch, xPos, yPos);
             }
           }
+
+          // Floating romantic compliments around the scene
+          const compliments = complimentsRef.current;
+          if (t >= nextComplimentAtRef.current) {
+            nextComplimentAtRef.current = t + 1.25 + Math.random() * 0.55;
+            if (compliments.length < 5) {
+              const text =
+                COMPLIMENTS[complimentIdxRef.current++ % COMPLIMENTS.length];
+              const isPortrait = rect.height > rect.width * 1.15;
+              const candidates: [number, number][] = [];
+
+              for (let k = 0; k < 6; k++) {
+                if (isPortrait) {
+                  const topBand = k % 2 === 0;
+                  candidates.push([
+                    0.2 + Math.random() * 0.6,
+                    topBand
+                      ? 0.1 + Math.random() * 0.14
+                      : 0.78 + Math.random() * 0.12,
+                  ]);
+                } else {
+                  const zone = k % 4;
+                  if (zone === 0) {
+                    candidates.push([
+                      0.08 + Math.random() * 0.16,
+                      0.18 + Math.random() * 0.68,
+                    ]);
+                  } else if (zone === 1) {
+                    candidates.push([
+                      0.76 + Math.random() * 0.16,
+                      0.18 + Math.random() * 0.68,
+                    ]);
+                  } else if (zone === 2) {
+                    candidates.push([
+                      0.22 + Math.random() * 0.56,
+                      0.09 + Math.random() * 0.09,
+                    ]);
+                  } else {
+                    candidates.push([
+                      0.22 + Math.random() * 0.56,
+                      0.85 + Math.random() * 0.08,
+                    ]);
+                  }
+                }
+              }
+
+              let bestPos = candidates[0];
+              let bestDist = -1;
+              for (const cand of candidates) {
+                let minDist = 999;
+                for (const item of compliments) {
+                  const d = Math.hypot(cand[0] - item.xNorm, cand[1] - item.yNorm);
+                  if (d < minDist) minDist = d;
+                }
+                if (minDist > bestDist) {
+                  bestDist = minDist;
+                  bestPos = cand;
+                }
+              }
+
+              compliments.push({
+                text,
+                xNorm: bestPos[0],
+                yNorm: bestPos[1],
+                vyNorm: -(0.016 + Math.random() * 0.014),
+                swayAmp: 8 + Math.random() * 12,
+                swayFreq: 0.65 + Math.random() * 0.55,
+                phase: Math.random() * Math.PI * 2,
+                life: 0,
+                maxLife: 6.2 + Math.random() * 2.6,
+                scale: 0.9 + Math.random() * 0.18,
+                warm: Math.random() < 0.6,
+              });
+            }
+          }
+
+          ctx.save();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          for (let i = compliments.length - 1; i >= 0; i--) {
+            const item = compliments[i];
+            item.life += dt;
+            item.yNorm += item.vyNorm * dt;
+            if (item.life >= item.maxLife || item.yNorm < 0.03) {
+              compliments.splice(i, 1);
+              continue;
+            }
+            const p = item.life / item.maxLife;
+            const fadeIn = smoothstep(p / 0.18);
+            const fadeOut = smoothstep((1 - p) / 0.24);
+            const alpha = 0.78 * fadeIn * fadeOut * (0.9 + 0.1 * beat);
+            const size = clamp(rect.width * 0.032, 11.5, 16) * item.scale;
+            ctx.font = `500 ${size.toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
+            const halfW = ctx.measureText(item.text).width / 2;
+            const rawX =
+              item.xNorm * rect.width +
+              Math.sin(item.life * item.swayFreq + item.phase) * item.swayAmp;
+            const x = clamp(
+              rawX,
+              halfW + 16,
+              Math.max(halfW + 16, rect.width - halfW - 16)
+            );
+            const y = item.yNorm * rect.height;
+            ctx.fillStyle = item.warm
+              ? `rgba(255, 214, 222, ${alpha})`
+              : `rgba(244, 240, 245, ${alpha})`;
+            ctx.shadowColor = item.warm
+              ? `rgba(224, 40, 46, ${0.55 * alpha})`
+              : `rgba(255, 130, 150, ${0.45 * alpha})`;
+            ctx.shadowBlur = 10;
+            ctx.fillText(item.text, x, y);
+          }
+          ctx.restore();
 
           // Center name: "Juliana" fading in and breathing with the heartbeat
           const nameAlpha = smoothstep((t - 2.2) / 1.4);
