@@ -1,22 +1,22 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 import SwRegister from "@/components/SwRegister";
 import "./globals.css";
 
-const inter = Inter({
+const mono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Onde estou",
-  description: "Compartilhamento privado e persistente de localização em tempo real.",
+  title: "Juliana ♥ ∞",
+  description: "Para Juliana",
   robots: { index: false, follow: false },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Onde estou",
+    title: "Juliana",
   },
   icons: {
     icon: [
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0b0d",
+  themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
 };
@@ -37,7 +37,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR">
-      <body className={inter.className}>
+      <body className={mono.className}>
         <SwRegister />
         {children}
       </body>

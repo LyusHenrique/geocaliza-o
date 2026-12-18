@@ -2,7 +2,19 @@
   "name": "onde-estou",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
-  "dependencies": { "next": "14.2.31", "react": "18.3.1", "react-dom": "18.3.1", "leaflet": "1.9.4", "react-leaflet": "4.2.1", "pg": "^8.13.1" },
-  "devDependencies": { "@types/node": "22.10.2", "@types/react": "18.3.18", "@types/leaflet": "1.9.15", "@types/pg": "^8.11.10", "typescript": "5.7.2" }
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "14.2.31",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/react": "18.3.18",
+    "typescript": "5.7.2"
+  }
 }
