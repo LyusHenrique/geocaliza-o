@@ -18,6 +18,15 @@ export type MusicInfo = {
   isPlaying?: boolean;
 };
 
+export type DestinationInfo = {
+  name: string;
+  lat: number;
+  lon: number;
+  route: [number, number][];
+  etaSeconds: number | null;
+  remainingMeters: number | null;
+};
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -275,6 +284,127 @@ export function haversineMeters(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function sanitizeRoutePoints(route: unknown): [number, number][] {
+  if (!Array.isArray(route)) return [];
+  const out: [number, number][] = [];
+  for (const pt of route) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const lat = Number(pt[0]);
+    const lon = Number(pt[1]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lon) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lon >= -180 &&
+      lon <= 180
+    ) {
+      out.push([lat, lon]);
+      if (out.length >= 250) break;
+    }
+  }
+  return out;
+}
+
+export async function updateSessionDestination(
+  sessionId: string,
+  ownerToken: string,
+  input: {
+    name?: unknown;
+    lat?: unknown;
+    lon?: unknown;
+    route?: unknown;
+    etaSeconds?: unknown;
+    remainingMeters?: unknown;
+    clear?: boolean;
+  }
+): Promise<{ ok: true; destination: DestinationInfo | null } | null> {
+  const ownerHash = hashToken(ownerToken);
+
+  if (input.clear) {
+    const res = await query<{ id: string }>(
+      `UPDATE public.location_sessions
+          SET dest_name = NULL,
+              dest_lat = NULL,
+              dest_lon = NULL,
+              route_geojson = NULL,
+              eta_seconds = NULL,
+              remaining_meters = NULL,
+              updated_at = now()
+        WHERE id = $1::uuid
+          AND owner_hash = $2
+          AND active = true
+          AND (expires_at IS NULL OR expires_at > now())
+        RETURNING id`,
+      [sessionId, ownerHash]
+    );
+    if (!res.rows.length) return null;
+    return { ok: true, destination: null };
+  }
+
+  const lat = Number(input.lat);
+  const lon = Number(input.lon);
+  const name = sanitizeText(input.name, 140);
+  if (
+    !name ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    throw new Error("Destino inválido.");
+  }
+
+  const route = sanitizeRoutePoints(input.route);
+  const etaRaw = Number(input.etaSeconds);
+  const etaSeconds =
+    Number.isFinite(etaRaw) && etaRaw >= 0 ? Math.round(etaRaw) : null;
+  const remRaw = Number(input.remainingMeters);
+  const remainingMeters =
+    Number.isFinite(remRaw) && remRaw >= 0 ? Math.round(remRaw) : null;
+
+  const res = await query<{
+    dest_name: string;
+    dest_lat: number;
+    dest_lon: number;
+    route_geojson: [number, number][] | null;
+    eta_seconds: number | null;
+    remaining_meters: number | null;
+  }>(
+    `UPDATE public.location_sessions
+        SET dest_name = $3,
+            dest_lat = $4,
+            dest_lon = $5,
+            route_geojson = $6::jsonb,
+            eta_seconds = $7,
+            remaining_meters = $8,
+            updated_at = now()
+      WHERE id = $1::uuid
+        AND owner_hash = $2
+        AND active = true
+        AND (expires_at IS NULL OR expires_at > now())
+      RETURNING dest_name, dest_lat, dest_lon, route_geojson, eta_seconds, remaining_meters`,
+    [sessionId, ownerHash, name, lat, lon, JSON.stringify(route), etaSeconds, remainingMeters]
+  );
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    ok: true,
+    destination: {
+      name: row.dest_name,
+      lat: row.dest_lat,
+      lon: row.dest_lon,
+      route: Array.isArray(row.route_geojson) ? row.route_geojson : [],
+      etaSeconds: row.eta_seconds,
+      remainingMeters: row.remaining_meters,
+    },
+  };
+}
+
 export type LocationUpdateInput = {
   sessionId: string;
   ownerToken: string;
@@ -289,6 +419,9 @@ export type LocationUpdateInput = {
   musicArtist?: string | null;
   musicUrl?: string | null;
   musicCover?: string | null;
+  etaSeconds?: number | null;
+  remainingMeters?: number | null;
+  route?: [number, number][] | null;
 };
 
 function sanitizeNumber(v: unknown, min?: number, max?: number): number | null {
@@ -328,6 +461,13 @@ export async function recordLocationUpdate(
   const musicCover = sanitizeHttpUrl(input.musicCover);
   const hasMusic = Boolean(musicTitle);
 
+  const etaRaw = sanitizeNumber(input.etaSeconds, 0);
+  const etaSeconds = etaRaw !== null ? Math.round(etaRaw) : null;
+  const remRaw = sanitizeNumber(input.remainingMeters, 0);
+  const remainingMeters = remRaw !== null ? Math.round(remRaw) : null;
+  const sanitizedRoute = input.route ? sanitizeRoutePoints(input.route) : [];
+  const hasRoute = sanitizedRoute.length > 1;
+
   const ownerHash = hashToken(ownerToken);
 
   const updated = await query<{ id: string; last_seen_at: string }>(
@@ -344,6 +484,9 @@ export async function recordLocationUpdate(
            music_url = CASE WHEN $10::boolean THEN $13 ELSE music_url END,
            music_cover = CASE WHEN $10::boolean THEN $14 ELSE music_cover END,
            music_updated_at = CASE WHEN $10::boolean THEN now() ELSE music_updated_at END,
+           eta_seconds = COALESCE($15, eta_seconds),
+           remaining_meters = COALESCE($16, remaining_meters),
+           route_geojson = CASE WHEN $17::boolean THEN $18::jsonb ELSE route_geojson END,
            updated_at = now(),
            last_seen_at = now()
      WHERE id = $1::uuid
@@ -366,6 +509,10 @@ export async function recordLocationUpdate(
       musicArtist,
       musicUrl,
       musicCover,
+      etaSeconds,
+      remainingMeters,
+      hasRoute,
+      hasRoute ? JSON.stringify(sanitizedRoute) : null,
     ]
   );
 

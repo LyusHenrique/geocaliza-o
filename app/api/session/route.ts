@@ -7,7 +7,9 @@ import {
   normalizeRecoveryCode,
   query,
   recordLocationUpdate,
+  updateSessionDestination,
   updateSessionMusic,
+  type DestinationInfo,
   type MusicInfo,
 } from "@/lib/server";
 import { isSpotifyConfigured, syncSpotifyForSession, type SpotifySessionRow } from "@/lib/spotify";
@@ -77,6 +79,25 @@ function mapMusicRow(row: {
   };
 }
 
+function mapDestinationRow(row: {
+  dest_name: string | null;
+  dest_lat: number | null;
+  dest_lon: number | null;
+  route_geojson: [number, number][] | null;
+  eta_seconds: number | null;
+  remaining_meters: number | null;
+}): DestinationInfo | null {
+  if (row.dest_lat == null || row.dest_lon == null || !row.dest_name) return null;
+  return {
+    name: row.dest_name,
+    lat: row.dest_lat,
+    lon: row.dest_lon,
+    route: Array.isArray(row.route_geojson) ? row.route_geojson : [],
+    etaSeconds: row.eta_seconds,
+    remainingMeters: row.remaining_meters,
+  };
+}
+
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return fail("Origem não autorizada.", 403);
 
@@ -135,6 +156,12 @@ export async function POST(req: NextRequest) {
           last_seen_at: string | null;
           latitude: number | null;
           longitude: number | null;
+          dest_name: string | null;
+          dest_lat: number | null;
+          dest_lon: number | null;
+          route_geojson: [number, number][] | null;
+          eta_seconds: number | null;
+          remaining_meters: number | null;
           point_count: string;
         }
       >(
@@ -142,6 +169,7 @@ export async function POST(req: NextRequest) {
                 s.music_title, s.music_artist, s.music_url, s.music_cover, s.music_updated_at,
                 s.spotify_refresh_token, s.spotify_access_token, s.spotify_token_expires_at,
                 s.spotify_last_sync_at, s.spotify_playing,
+                s.dest_name, s.dest_lat, s.dest_lon, s.route_geojson, s.eta_seconds, s.remaining_meters,
                 (SELECT count(*) FROM public.location_points p WHERE p.session_id = s.id) AS point_count
            FROM public.location_sessions s
           WHERE s.id = $1::uuid
@@ -167,6 +195,7 @@ export async function POST(req: NextRequest) {
         latitude: row.latitude,
         longitude: row.longitude,
         music,
+        destination: mapDestinationRow(row),
         spotifyEnabled: isSpotifyConfigured(),
         spotifyConnected: Boolean(row.spotify_refresh_token),
         pointCount: Number(row.point_count || 0),
@@ -309,8 +338,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    if (action === "destination") {
+      const { sessionId, ownerToken, name, lat, lon, route, etaSeconds, remainingMeters, clear } = body;
+      if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
+        return fail("Sessão inválida.", 400);
+      }
+      const result = await updateSessionDestination(sessionId, ownerToken, {
+        name,
+        lat,
+        lon,
+        route,
+        etaSeconds,
+        remainingMeters,
+        clear: clear === true,
+      });
+      if (!result) return fail("Sessão inválida, encerrada ou expirada.", 403);
+      return NextResponse.json(result);
+    }
+
     if (action === "update") {
-      const { sessionId, ownerToken, latitude, longitude, accuracy, speed, heading, battery, charging } = body;
+      const {
+        sessionId,
+        ownerToken,
+        latitude,
+        longitude,
+        accuracy,
+        speed,
+        heading,
+        battery,
+        charging,
+        etaSeconds,
+        remainingMeters,
+        route,
+      } = body;
       if (!isValidUuid(sessionId) || typeof ownerToken !== "string" || !ownerToken) {
         return fail("Dados de localização inválidos.");
       }
@@ -324,6 +384,9 @@ export async function POST(req: NextRequest) {
         heading,
         battery,
         charging,
+        etaSeconds,
+        remainingMeters,
+        route,
       });
       if (!result) return fail("Sessão inválida, encerrada ou expirada.", 403);
       return NextResponse.json(result);
@@ -369,6 +432,12 @@ export async function POST(req: NextRequest) {
                 spotify_token_expires_at = NULL,
                 spotify_last_sync_at = NULL,
                 spotify_playing = NULL,
+                dest_name = NULL,
+                dest_lat = NULL,
+                dest_lon = NULL,
+                route_geojson = NULL,
+                eta_seconds = NULL,
+                remaining_meters = NULL,
                 updated_at = now()
           WHERE id = $1::uuid
             AND owner_hash = $2
@@ -403,6 +472,12 @@ export async function GET(req: NextRequest) {
         heading: number | null;
         battery: number | null;
         charging: boolean | null;
+        dest_name: string | null;
+        dest_lat: number | null;
+        dest_lon: number | null;
+        route_geojson: [number, number][] | null;
+        eta_seconds: number | null;
+        remaining_meters: number | null;
         updated_at: string;
         last_seen_at: string | null;
         active: boolean;
@@ -413,6 +488,7 @@ export async function GET(req: NextRequest) {
               battery, charging, music_title, music_artist, music_url, music_cover, music_updated_at,
               spotify_refresh_token, spotify_access_token, spotify_token_expires_at,
               spotify_last_sync_at, spotify_playing,
+              dest_name, dest_lat, dest_lon, route_geojson, eta_seconds, remaining_meters,
               updated_at, last_seen_at, active, expires_at
          FROM public.location_sessions
         WHERE viewer_hash = $1
@@ -432,6 +508,7 @@ export async function GET(req: NextRequest) {
     const music = row.spotify_refresh_token
       ? await syncSpotifyForSession(row)
       : mapMusicRow(row);
+    const destination = mapDestinationRow(row);
 
     if (row.latitude == null || row.longitude == null) {
       return NextResponse.json({
@@ -440,6 +517,7 @@ export async function GET(req: NextRequest) {
         label: row.label,
         expires_at: row.expires_at,
         music,
+        destination,
         trail: [],
       });
     }
@@ -473,6 +551,7 @@ export async function GET(req: NextRequest) {
       battery: row.battery,
       charging: row.charging,
       music,
+      destination,
       updated_at: row.updated_at,
       last_seen_at: row.last_seen_at || row.updated_at,
       expires_at: row.expires_at,

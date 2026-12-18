@@ -60,6 +60,13 @@ const heartIcon = L.divIcon({
   iconAnchor: [18, 22],
 });
 
+const destIcon = L.divIcon({
+  className: "dest-marker-wrap",
+  html: '<div class="dest-marker"><svg width="26" height="26" viewBox="0 0 24 24" fill="#141417" stroke="#ffffff" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3" fill="#ffffff"/></svg></div>',
+  iconSize: [28, 30],
+  iconAnchor: [14, 28],
+});
+
 function MapController({
   latitude,
   longitude,
@@ -93,6 +100,7 @@ export default function LocationMap({
   longitude,
   accuracy,
   trail,
+  destination,
   autoCenter,
   onManualMove,
 }: {
@@ -100,6 +108,12 @@ export default function LocationMap({
   longitude: number;
   accuracy: number | null;
   trail: [number, number][];
+  destination?: {
+    name: string;
+    lat: number;
+    lon: number;
+    route: [number, number][];
+  } | null;
   autoCenter: boolean;
   onManualMove: () => void;
 }) {
@@ -152,13 +166,24 @@ export default function LocationMap({
           />
         )}
         <ZoomControl position="bottomright" />
+        {destination && destination.route.length > 1 && (
+          <Polyline
+            positions={destination.route}
+            pathOptions={{
+              color: "#3b82f6",
+              weight: 4.5,
+              opacity: 0.72,
+              dashArray: "6 8",
+            }}
+          />
+        )}
         {trail.length > 1 && (
           <Polyline
             positions={trail}
             pathOptions={{
               color: accentColor,
               weight: 3.5,
-              opacity: 0.85,
+              opacity: 0.9,
             }}
           />
         )}
@@ -174,6 +199,9 @@ export default function LocationMap({
               fillOpacity: 0.12,
             }}
           />
+        )}
+        {destination && (
+          <Marker position={[destination.lat, destination.lon]} icon={destIcon} />
         )}
         <Marker position={[latitude, longitude]} icon={heartIcon} />
         <MapController

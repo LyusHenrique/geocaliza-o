@@ -17,6 +17,15 @@ type MusicInfo = {
   isPlaying?: boolean;
 };
 
+type DestinationInfo = {
+  name: string;
+  lat: number;
+  lon: number;
+  route: [number, number][];
+  etaSeconds: number | null;
+  remainingMeters: number | null;
+};
+
 type Loc = {
   latitude: number | null;
   longitude: number | null;
@@ -27,6 +36,7 @@ type Loc = {
   charging: boolean | null;
   label?: string;
   music?: MusicInfo | null;
+  destination?: DestinationInfo | null;
   updated_at?: string;
   last_seen_at?: string;
   expires_at?: string | null;
@@ -52,6 +62,19 @@ function formatElapsed(iso?: string): { text: string; state: "live" | "amber" | 
   if (mins < 60) return { text: `Último sinal há ${mins} min`, state: "stale" };
   const hrs = Math.floor(mins / 60);
   return { text: `Último sinal há ${hrs}h`, state: "stale" };
+}
+
+function formatDistance(meters: number | null): string {
+  if (meters == null) return "";
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
+}
+
+function formatEtaClock(etaSeconds: number | null): string {
+  if (etaSeconds == null) return "";
+  if (etaSeconds <= 30) return "Chegando";
+  const arrival = new Date(Date.now() + etaSeconds * 1000);
+  return `Chega ~${arrival.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 export default function Follow() {
@@ -135,6 +158,10 @@ export default function Follow() {
   const speedKmh =
     loc?.speed != null && Number.isFinite(loc.speed) ? Math.round(loc.speed * 3.6) : null;
 
+  const dest = loc?.destination;
+  const remText = dest ? formatDistance(dest.remainingMeters) : "";
+  const etaText = dest ? formatEtaClock(dest.etaSeconds) : "";
+
   return (
     <main className="shell viewerShell">
       <header className="top compactTop">
@@ -168,12 +195,34 @@ export default function Follow() {
 
       {hasPosition && (
         <section className="viewerMain">
+          {dest && (
+            <div className="destBanner">
+              <div className="destLeft">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+                <span>
+                  Destino: <strong>{dest.name}</strong>
+                </span>
+              </div>
+              {(remText || etaText) && (
+                <div className="destRight">
+                  {remText && <span>{remText}</span>}
+                  {remText && etaText && <span>·</span>}
+                  {etaText && <strong>{etaText}</strong>}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="mapWrap viewerMap">
             <LocationMap
               latitude={loc!.latitude!}
               longitude={loc!.longitude!}
               accuracy={loc!.accuracy}
               trail={loc!.trail || []}
+              destination={dest}
               autoCenter={autoCenter}
               onManualMove={handleManualMove}
             />
